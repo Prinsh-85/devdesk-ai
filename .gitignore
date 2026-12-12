@@ -1,0 +1,14 @@
+# Environment secrets
+.env
+.env.*
+
+# Allow example configuration
+!.env.example
+
+# Java build
+target/
+*.class
+
+# IDE
+.idea/
+*.iml

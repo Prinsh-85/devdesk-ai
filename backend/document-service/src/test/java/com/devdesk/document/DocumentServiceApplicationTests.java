@@ -1,6 +1,7 @@
 package com.devdesk.document;
 
 import com.devdesk.document.repository.DocumentRepository;
+import com.devdesk.document.service.DocumentEventPublisher;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -12,6 +13,7 @@ import software.amazon.awssdk.services.s3.S3Client;
                 + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
                 + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration",
         "eureka.client.enabled=false",
+        "spring.kafka.listener.auto-startup=false",
         "storage.s3.endpoint=http://localhost:9000",
         "storage.s3.bucket=devdesk-documents",
         "storage.s3.region=us-east-1",
@@ -25,6 +27,9 @@ class DocumentServiceApplicationTests {
 
     @MockitoBean
     private S3Client s3Client;
+
+    @MockitoBean
+    private DocumentEventPublisher documentEventPublisher;
 
     @Test
     void contextLoads() {

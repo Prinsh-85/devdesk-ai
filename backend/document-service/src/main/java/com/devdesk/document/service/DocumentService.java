@@ -57,6 +57,7 @@ public class DocumentService {
     private final S3Client s3Client;
     private final S3Properties s3Properties;
     private final DocumentUploadProperties uploadProperties;
+    private final DocumentEventPublisher documentEventPublisher;
 
     /**
      * Validates a PDF or DOCX upload, stores its bytes in SILO, and saves metadata in PostgreSQL.
@@ -117,6 +118,7 @@ public class DocumentService {
             Document saved = documentRepository.save(document);
             log.info("Uploaded document id='{}', file='{}', size={} bytes, key='{}'",
                     saved.getId(), saved.getOriginalFileName(), saved.getFileSize(), saved.getStorageKey());
+            documentEventPublisher.publishDocumentUploaded(saved, bucket);
             return DocumentResponse.from(saved);
         } catch (RuntimeException ex) {
             log.error("Failed to save metadata for storageKey='{}'; rolling back S3 object", storageKey, ex);
@@ -195,6 +197,7 @@ public class DocumentService {
 
         documentRepository.delete(document);
         log.info("Deleted document id='{}', key='{}'", id, document.getStorageKey());
+        documentEventPublisher.publishDocumentDeleted(document);
     }
 
     private Document findDocumentOrThrow(UUID id) {

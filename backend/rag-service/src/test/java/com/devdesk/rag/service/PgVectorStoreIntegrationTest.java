@@ -49,6 +49,7 @@ import static org.mockito.Mockito.when;
 @EnabledIfEnvironmentVariable(named = "RUN_PGVECTOR_IT", matches = "true")
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "spring.kafka.listener.auto-startup=false",
         "spring.ai.openai.api-key=integration-test-groq-key",
         "spring.ai.google.genai.embedding.api-key=integration-test-gemini-key"
 })
@@ -172,8 +173,8 @@ class PgVectorStoreIntegrationTest {
         } finally {
             jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docA.toString());
             jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docB.toString());
-            chunkRepository.deleteByDocumentId(docA);
-            chunkRepository.deleteByDocumentId(docB);
+            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docA);
+            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docB);
         }
     }
 

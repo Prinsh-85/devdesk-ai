@@ -69,6 +69,9 @@ class DocumentServiceTest {
     @Mock
     private DocumentUploadProperties uploadProperties;
 
+    @Mock
+    private DocumentEventPublisher documentEventPublisher;
+
     @InjectMocks
     private DocumentService documentService;
 
@@ -108,6 +111,7 @@ class DocumentServiceTest {
         assertThat(putCaptor.getValue().key()).isEqualTo(response.storageKey());
         assertThat(putCaptor.getValue().contentType()).isEqualTo(PDF_MIME);
         assertThat(putCaptor.getValue().contentLength()).isEqualTo(content.length);
+        verify(documentEventPublisher).publishDocumentUploaded(any(Document.class), any(String.class));
     }
 
     @Test
@@ -436,6 +440,7 @@ class DocumentServiceTest {
         assertThat(deleteCaptor.getValue().bucket()).isEqualTo(TEST_BUCKET);
         assertThat(deleteCaptor.getValue().key()).isEqualTo(doc.getStorageKey());
         verify(documentRepository).delete(doc);
+        verify(documentEventPublisher).publishDocumentDeleted(doc);
     }
 
     @Test
@@ -459,6 +464,7 @@ class DocumentServiceTest {
                 .hasMessageContaining("Failed to delete");
 
         verify(documentRepository, never()).delete(any());
+        verifyNoInteractions(documentEventPublisher);
     }
 
     @Test
@@ -482,5 +488,6 @@ class DocumentServiceTest {
                 .hasMessageContaining("Failed to delete");
 
         verify(documentRepository, never()).delete(any());
+        verifyNoInteractions(documentEventPublisher);
     }
 }

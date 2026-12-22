@@ -7,6 +7,6 @@ import org.springframework.context.annotation.Configuration;
  * Registers document upload configuration properties.
  */
 @Configuration
-@EnableConfigurationProperties(DocumentUploadProperties.class)
+@EnableConfigurationProperties({DocumentUploadProperties.class, DocumentKafkaProperties.class})
 public class DocumentConfig {
 }

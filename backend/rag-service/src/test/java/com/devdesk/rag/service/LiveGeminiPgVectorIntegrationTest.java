@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY", matches = ".+")
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "spring.kafka.listener.auto-startup=false",
         "spring.ai.openai.api-key=integration-test-groq-key"
 })
 class LiveGeminiPgVectorIntegrationTest {
@@ -66,7 +67,7 @@ class LiveGeminiPgVectorIntegrationTest {
 
     @Test
     void generateRealGeminiEmbeddingsAndQueryPgVector() throws IOException {
-        assertThat(embeddingModel.dimensions()).isEqualTo(768);
+        assertThat(embeddingModel.embed("DevDesk AI embedding dimension probe")).hasSize(768);
 
         UUID docId = UUID.randomUUID();
         MockMultipartFile file = new MockMultipartFile(
@@ -96,7 +97,7 @@ class LiveGeminiPgVectorIntegrationTest {
             assertThat(remaining).isZero();
         } finally {
             jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docId.toString());
-            chunkRepository.deleteByDocumentId(docId);
+            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docId);
         }
     }
 

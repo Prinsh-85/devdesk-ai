@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.util.stream.Collectors;
 
 /**
- * Translates document processing and vector storage errors into HTTP responses.
+ * Translates document processing, vector storage, and RAG chat errors into HTTP responses.
  */
 @Slf4j
 @RestControllerAdvice
@@ -31,6 +31,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidSearchQueryException.class)
     public ResponseEntity<ErrorResponse> handleInvalidSearchQuery(
             InvalidSearchQueryException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(InvalidChatRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidChatRequest(
+            InvalidChatRequestException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }
 
@@ -53,10 +59,29 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(ChatSessionNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleChatSessionNotFound(
+            ChatSessionNotFoundException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ChatMessageNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleChatMessageNotFound(
+            ChatMessageNotFoundException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(VectorStorageException.class)
     public ResponseEntity<ErrorResponse> handleVectorStorageError(
             VectorStorageException ex, HttpServletRequest request) {
         log.error("Vector storage operation failed for path='{}'", request.getRequestURI(), ex);
+        return buildErrorResponse(HttpStatus.BAD_GATEWAY, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ChatGenerationException.class)
+    public ResponseEntity<ErrorResponse> handleChatGenerationError(
+            ChatGenerationException ex, HttpServletRequest request) {
+        log.error("LLM chat generation failed for path='{}'", request.getRequestURI(), ex);
         return buildErrorResponse(HttpStatus.BAD_GATEWAY, ex.getMessage(), request);
     }
 

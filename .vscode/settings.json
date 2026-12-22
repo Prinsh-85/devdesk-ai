@@ -1,0 +1,8 @@
+{
+    "java.compile.nullAnalysis.mode": "automatic",
+    "workbench.colorCustomizations": {
+        "statusBar.background": "#993347",
+        "statusBar.foreground": "#ffffff",
+        "sash.hoverBorder": "#993347"
+    }
+}

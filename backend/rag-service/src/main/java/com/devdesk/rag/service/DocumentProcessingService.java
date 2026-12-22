@@ -63,8 +63,29 @@ public class DocumentProcessingService {
         if (file == null || file.isEmpty()) {
             throw new EmptyDocumentException("Uploaded document must not be empty");
         }
+        return processDocument(
+                requestedDocumentId,
+                file.getOriginalFilename(),
+                file.getContentType(),
+                readBytes(file)
+        );
+    }
 
-        String originalFileName = sanitizeFileName(file.getOriginalFilename());
+    /**
+     * Extracts text from raw PDF/DOCX bytes (e.g., downloaded from SILO via Kafka event),
+     * chunks it, persists chunks, and indexes vectors in pgvector.
+     */
+    @Transactional
+    public DocumentProcessingResponse processDocument(
+            UUID requestedDocumentId,
+            String rawFileName,
+            String rawContentType,
+            byte[] content) {
+        if (content == null || content.length == 0) {
+            throw new EmptyDocumentException("Uploaded document must not be empty");
+        }
+
+        String originalFileName = sanitizeFileName(rawFileName);
         String extension = extractExtension(originalFileName);
         DocumentTextExtractor extractor = extractorsByExtension.get(extension);
         if (extractor == null) {
@@ -72,11 +93,7 @@ public class DocumentProcessingService {
                     "Unsupported file type '.%s'. Only PDF and DOCX files are supported".formatted(extension));
         }
 
-        validateContentType(file.getContentType(), extractor, extension);
-        byte[] content = readBytes(file);
-        if (content.length == 0) {
-            throw new EmptyDocumentException("Uploaded document must not be empty");
-        }
+        validateContentType(rawContentType, extractor, extension);
 
         List<ExtractedPage> pages = extractor.extract(content);
         List<TextChunker.TextChunk> rawChunks = textChunker.chunk(pages);
@@ -147,6 +164,21 @@ public class DocumentProcessingService {
         vectorStoreService.deleteDocumentVectors(documentId);
         documentChunkRepository.deleteByDocumentId(documentId);
         log.info("Deleted chunks and vectors for documentId='{}'", documentId);
+    }
+
+    /**
+     * Idempotent deletion used by async Kafka deletion events so missing chunks do not fail cleanup.
+     */
+    @Transactional
+    public void deleteDocumentDataIfPresent(UUID documentId) {
+        if (documentId == null) {
+            throw new IllegalArgumentException("documentId must not be null");
+        }
+        vectorStoreService.deleteDocumentVectors(documentId);
+        if (documentChunkRepository.existsByDocumentId(documentId)) {
+            documentChunkRepository.deleteByDocumentId(documentId);
+        }
+        log.info("Completed idempotent chunk and vector cleanup for documentId='{}'", documentId);
     }
 
     private void validateContentType(String rawContentType, DocumentTextExtractor extractor, String extension) {

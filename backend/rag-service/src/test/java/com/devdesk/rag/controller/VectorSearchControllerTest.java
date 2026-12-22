@@ -1,0 +1,151 @@
+package com.devdesk.rag.controller;
+
+import com.devdesk.rag.dto.SimilarChunkResponse;
+import com.devdesk.rag.exception.GlobalExceptionHandler;
+import com.devdesk.rag.exception.InvalidSearchQueryException;
+import com.devdesk.rag.exception.VectorStorageException;
+import com.devdesk.rag.service.VectorStoreService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class VectorSearchControllerTest {
+
+    @Mock
+    private VectorStoreService vectorStoreService;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        VectorSearchController controller = new VectorSearchController(vectorStoreService);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void searchGet_returnsMatchingChunks() throws Exception {
+        UUID docId = UUID.randomUUID();
+        SimilarChunkResponse match = new SimilarChunkResponse(
+                "vec-1",
+                docId,
+                "access.pdf",
+                2,
+                1,
+                "Request staging access via DevOps portal.",
+                0.89,
+                Map.of("documentId", docId.toString(), "pageNumber", 2)
+        );
+        when(vectorStoreService.similaritySearch("staging access", 3, docId)).thenReturn(List.of(match));
+
+        mockMvc.perform(get("/api/rag/vectors/search")
+                        .param("query", "staging access")
+                        .param("topK", "3")
+                        .param("documentId", docId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].documentId").value(docId.toString()))
+                .andExpect(jsonPath("$[0].originalFileName").value("access.pdf"))
+                .andExpect(jsonPath("$[0].pageNumber").value(2))
+                .andExpect(jsonPath("$[0].score").value(0.89));
+    }
+
+    @Test
+    void searchPost_returnsMatchingChunks() throws Exception {
+        UUID docId = UUID.randomUUID();
+        SimilarChunkResponse match = new SimilarChunkResponse(
+                "vec-2", docId, "guide.docx", 1, 0, "Guide text", 0.94, Map.of());
+        when(vectorStoreService.similaritySearch("onboarding", 5, null)).thenReturn(List.of(match));
+
+        String payload = """
+                {
+                  "query": "onboarding",
+                  "topK": 5
+                }
+                """;
+
+        mockMvc.perform(post("/api/rag/vectors/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].originalFileName").value("guide.docx"));
+    }
+
+    @Test
+    void searchPost_returnsBadRequest_whenQueryIsBlank() throws Exception {
+        String payload = """
+                {
+                  "query": "   ",
+                  "topK": 5
+                }
+                """;
+
+        mockMvc.perform(post("/api/rag/vectors/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void searchGet_returnsBadRequest_whenTopKInvalid() throws Exception {
+        when(vectorStoreService.similaritySearch("query", 0, null))
+                .thenThrow(new InvalidSearchQueryException("topK (0) must be between 1 and 50"));
+
+        mockMvc.perform(get("/api/rag/vectors/search")
+                        .param("query", "query")
+                        .param("topK", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void searchGet_returnsBadGateway_whenVectorStoreFails() throws Exception {
+        when(vectorStoreService.similaritySearch("query", null, null))
+                .thenThrow(new VectorStorageException("Failed to execute vector similarity search", new RuntimeException()));
+
+        mockMvc.perform(get("/api/rag/vectors/search").param("query", "query"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502));
+    }
+
+    @Test
+    void deleteVectors_returnsNoContent() throws Exception {
+        UUID docId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/rag/vectors/{documentId}", docId))
+                .andExpect(status().isNoContent());
+
+        verify(vectorStoreService).deleteDocumentVectors(docId);
+    }
+
+    @Test
+    void deleteVectors_returnsBadGateway_whenDeleteFails() throws Exception {
+        UUID docId = UUID.randomUUID();
+        doThrow(new VectorStorageException("Delete failed", new RuntimeException()))
+                .when(vectorStoreService).deleteDocumentVectors(docId);
+
+        mockMvc.perform(delete("/api/rag/vectors/{documentId}", docId))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502));
+    }
+}

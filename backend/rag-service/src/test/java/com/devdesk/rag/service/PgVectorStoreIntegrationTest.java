@@ -135,7 +135,7 @@ class PgVectorStoreIntegrationTest {
             // Re-process docA and verify no duplicate vector rows are created
             processingService.processDocument(fileA, docA);
             Integer vectorCountA = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM public.vector_store WHERE metadata->>'documentId' = ?",
+                    "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
                     docA.toString()
             );
@@ -157,12 +157,12 @@ class PgVectorStoreIntegrationTest {
             // Deleting docA removes docA's vectors and chunks while leaving docB intact
             processingService.deleteChunksByDocumentId(docA);
             Integer afterDeleteA = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM public.vector_store WHERE metadata->>'documentId' = ?",
+                    "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
                     docA.toString()
             );
             Integer intactB = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM public.vector_store WHERE metadata->>'documentId' = ?",
+                    "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
                     docB.toString()
             );
@@ -171,10 +171,10 @@ class PgVectorStoreIntegrationTest {
             assertThat(chunkRepository.existsByDocumentId(docA)).isFalse();
             assertThat(chunkRepository.existsByDocumentId(docB)).isTrue();
         } finally {
-            jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docA.toString());
-            jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docB.toString());
-            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docA);
-            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docB);
+            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docA.toString());
+            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docB.toString());
+            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docA);
+            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docB);
         }
     }
 

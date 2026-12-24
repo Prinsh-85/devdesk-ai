@@ -101,14 +101,14 @@ class LiveRagChatIntegrationTest {
         } finally {
             if (sessionId != null) {
                 jdbcTemplate.update(
-                        "DELETE FROM public.chat_message_citations WHERE message_id IN "
-                                + "(SELECT id FROM public.chat_messages WHERE session_id = ?)",
+                        "DELETE FROM rag_schema.chat_message_citations WHERE message_id IN "
+                                + "(SELECT id FROM rag_schema.chat_messages WHERE session_id = ?)",
                         sessionId);
-                jdbcTemplate.update("DELETE FROM public.chat_messages WHERE session_id = ?", sessionId);
-                jdbcTemplate.update("DELETE FROM public.chat_sessions WHERE id = ?", sessionId);
+                jdbcTemplate.update("DELETE FROM rag_schema.chat_messages WHERE session_id = ?", sessionId);
+                jdbcTemplate.update("DELETE FROM rag_schema.chat_sessions WHERE id = ?", sessionId);
             }
-            jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docId.toString());
-            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docId);
+            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docId.toString());
+            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docId);
         }
     }
 

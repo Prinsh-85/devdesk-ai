@@ -90,14 +90,14 @@ class LiveGeminiPgVectorIntegrationTest {
 
             processingService.deleteChunksByDocumentId(docId);
             Integer remaining = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM public.vector_store WHERE metadata->>'documentId' = ?",
+                    "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
                     docId.toString()
             );
             assertThat(remaining).isZero();
         } finally {
-            jdbcTemplate.update("DELETE FROM public.vector_store WHERE metadata->>'documentId' = ?", docId.toString());
-            jdbcTemplate.update("DELETE FROM public.document_chunks WHERE document_id = ?", docId);
+            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docId.toString());
+            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docId);
         }
     }
 

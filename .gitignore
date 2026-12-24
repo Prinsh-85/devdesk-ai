@@ -1,6 +1,7 @@
 # Environment secrets
 .env
 .env.*
+.run
 
 # Allow example configuration
 !.env.example

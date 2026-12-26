@@ -154,6 +154,23 @@ public class RbacManagementService {
         return authMapper.toRoleResponse(saved);
     }
 
+    @Transactional
+    public RoleResponse activateRole(UUID tenantId, UUID roleId) {
+        Role role = roleRepository.findByIdAndTenantId(roleId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleId));
+
+        if (role.isActive()) {
+            return authMapper.toRoleResponse(role);
+        }
+
+        role.setActive(true);
+        Role saved = roleRepository.save(role);
+        int updatedUsers = userRepository.incrementTokenVersionForRole(tenantId, roleId, Instant.now());
+        log.info("Activated roleId='{}' in tenantId='{}'; invalidated tokens for {} users",
+                roleId, tenantId, updatedUsers);
+        return authMapper.toRoleResponse(saved);
+    }
+
     @Transactional(readOnly = true)
     public List<UserSummaryResponse> listUsers(UUID tenantId) {
         Tenant tenant = tenantRepository.findById(tenantId)

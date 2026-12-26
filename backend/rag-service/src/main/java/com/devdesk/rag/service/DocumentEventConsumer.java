@@ -32,24 +32,35 @@ public class DocumentEventConsumer {
     )
     public void onDocumentUploaded(String payload) {
         DocumentUploadedEvent event = parseEvent(payload, DocumentUploadedEvent.class, "document-uploaded");
-        if (event == null || event.documentId() == null || !StringUtils.hasText(event.storageKey())) {
-            log.warn("Ignoring invalid document-uploaded event payload='{}'", payload);
+        if (event == null
+                || event.documentId() == null
+                || event.tenantId() == null
+                || !StringUtils.hasText(event.storageKey())) {
+            log.warn("Ignoring invalid or tenant-less document-uploaded event payload='{}'", payload);
+            return;
+        }
+        String expectedPrefix = "tenants/" + event.tenantId() + "/";
+        if (!event.storageKey().startsWith(expectedPrefix)) {
+            log.warn("Rejecting document-uploaded event with mismatched tenant storage prefix: tenantId='{}', key='{}'",
+                    event.tenantId(), event.storageKey());
             return;
         }
 
-        log.info("Consumed document-uploaded event documentId='{}', file='{}', key='{}'",
-                event.documentId(), event.originalFileName(), event.storageKey());
+        log.info("Consumed document-uploaded event tenantId='{}', documentId='{}', file='{}', key='{}'",
+                event.tenantId(), event.documentId(), event.originalFileName(), event.storageKey());
 
         byte[] content = documentStorageClient.downloadObject(event.bucket(), event.storageKey());
         DocumentProcessingResponse response = documentProcessingService.processDocument(
+                event.tenantId(),
                 event.documentId(),
                 event.originalFileName(),
                 event.contentType(),
-                content
+                content,
+                event.allowedRoles()
         );
 
-        log.info("Indexed Kafka-uploaded documentId='{}', chunks={}",
-                event.documentId(), response.totalChunks());
+        log.info("Indexed Kafka-uploaded tenantId='{}', documentId='{}', chunks={}",
+                event.tenantId(), event.documentId(), response.totalChunks());
     }
 
     @KafkaListener(
@@ -59,13 +70,14 @@ public class DocumentEventConsumer {
     )
     public void onDocumentDeleted(String payload) {
         DocumentDeletedEvent event = parseEvent(payload, DocumentDeletedEvent.class, "document-deleted");
-        if (event == null || event.documentId() == null) {
-            log.warn("Ignoring invalid document-deleted event payload='{}'", payload);
+        if (event == null || event.documentId() == null || event.tenantId() == null) {
+            log.warn("Ignoring invalid or tenant-less document-deleted event payload='{}'", payload);
             return;
         }
 
-        log.info("Consumed document-deleted event documentId='{}'", event.documentId());
-        documentProcessingService.deleteDocumentDataIfPresent(event.documentId());
+        log.info("Consumed document-deleted event tenantId='{}', documentId='{}'",
+                event.tenantId(), event.documentId());
+        documentProcessingService.deleteDocumentDataIfPresent(event.tenantId(), event.documentId());
     }
 
     private <T> T parseEvent(String payload, Class<T> eventType, String topicLabel) {

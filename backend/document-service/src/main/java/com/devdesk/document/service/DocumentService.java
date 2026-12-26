@@ -10,9 +10,11 @@ import com.devdesk.document.exception.DocumentTooLargeException;
 import com.devdesk.document.exception.InvalidDocumentException;
 import com.devdesk.document.exception.StorageOperationException;
 import com.devdesk.document.repository.DocumentRepository;
+import com.devdesk.document.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -30,13 +32,16 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * Handles document validation, object storage operations against SILO (S3),
+ * Handles tenant-scoped document validation, object storage operations against SILO (S3),
  * and metadata persistence in PostgreSQL.
  */
 @Slf4j
@@ -51,7 +56,8 @@ public class DocumentService {
             "pdf", PDF_CONTENT_TYPE,
             "docx", DOCX_CONTENT_TYPE
     );
-    private static final String STORAGE_KEY_PREFIX = "documents/";
+    private static final Set<String> DEFAULT_ALLOWED_ROLES = Set.of("ADMIN", "EMPLOYEE", "SUPPORT_AGENT");
+    private static final Pattern ROLE_NAME_PATTERN = Pattern.compile("^[A-Z0-9_-]{2,80}$");
 
     private final DocumentRepository documentRepository;
     private final S3Client s3Client;
@@ -60,9 +66,11 @@ public class DocumentService {
     private final DocumentEventPublisher documentEventPublisher;
 
     /**
-     * Validates a PDF or DOCX upload, stores its bytes in SILO, and saves metadata in PostgreSQL.
+     * Validates a PDF or DOCX upload, stores its bytes under a tenant-prefixed SILO key,
+     * and saves tenant-scoped metadata in PostgreSQL.
      */
-    public DocumentResponse uploadDocument(MultipartFile file) {
+    public DocumentResponse uploadDocument(MultipartFile file, List<String> allowedRoles, TenantContext context) {
+        requireTenantContext(context);
         if (file == null || file.isEmpty()) {
             throw new InvalidDocumentException("Uploaded file must not be empty");
         }
@@ -89,6 +97,8 @@ public class DocumentService {
                             .formatted(file.getContentType(), extension, expectedMimeType));
         }
 
+        Set<String> normalizedRoles = normalizeAllowedRoles(allowedRoles);
+
         byte[] content = readFileBytes(file);
         if (content.length == 0) {
             throw new InvalidDocumentException("Uploaded file must not be empty");
@@ -100,12 +110,15 @@ public class DocumentService {
         }
 
         String storedFileName = UUID.randomUUID() + "." + extension;
-        String storageKey = STORAGE_KEY_PREFIX + storedFileName;
+        String storageKey = buildTenantStorageKey(context.tenantId(), storedFileName);
         String bucket = s3Properties.getBucket();
 
         uploadToS3(bucket, storageKey, expectedMimeType, content);
 
         Document document = Document.builder()
+                .tenantId(context.tenantId())
+                .uploadedBy(context.userId())
+                .allowedRoles(new LinkedHashSet<>(normalizedRoles))
                 .originalFileName(originalFileName)
                 .storedFileName(storedFileName)
                 .contentType(expectedMimeType)
@@ -116,8 +129,9 @@ public class DocumentService {
 
         try {
             Document saved = documentRepository.save(document);
-            log.info("Uploaded document id='{}', file='{}', size={} bytes, key='{}'",
-                    saved.getId(), saved.getOriginalFileName(), saved.getFileSize(), saved.getStorageKey());
+            log.info("Uploaded document id='{}', tenantId='{}', file='{}', size={} bytes, key='{}'",
+                    saved.getId(), saved.getTenantId(), saved.getOriginalFileName(),
+                    saved.getFileSize(), saved.getStorageKey());
             documentEventPublisher.publishDocumentUploaded(saved, bucket);
             return DocumentResponse.from(saved);
         } catch (RuntimeException ex) {
@@ -128,21 +142,27 @@ public class DocumentService {
     }
 
     /**
-     * Lists all uploaded documents ordered from newest to oldest.
+     * Lists uploaded documents in the caller's tenant that the caller's roles are authorized to read.
      */
     @Transactional(readOnly = true)
-    public List<DocumentResponse> listDocuments() {
-        return documentRepository.findAllByOrderByUploadedAtDesc()
+    public List<DocumentResponse> listDocuments(TenantContext context) {
+        requireTenantContext(context);
+        return documentRepository.findAllByTenantIdOrderByUploadedAtDesc(context.tenantId())
                 .stream()
+                .filter(document -> context.canAccessRoles(document.getAllowedRoles()))
                 .map(DocumentResponse::from)
                 .toList();
     }
 
     /**
-     * Streams a stored document's bytes and metadata from SILO.
+     * Streams a stored document's bytes and metadata from SILO after verifying tenant and role authorization.
      */
-    public DocumentDownload downloadDocument(UUID id) {
-        Document document = findDocumentOrThrow(id);
+    public DocumentDownload downloadDocument(UUID id, TenantContext context) {
+        requireTenantContext(context);
+        Document document = findTenantDocumentOrThrow(id, context.tenantId());
+        if (!context.canAccessRoles(document.getAllowedRoles())) {
+            throw new AccessDeniedException("You do not have permission to access this document");
+        }
         String bucket = s3Properties.getBucket();
 
         try {
@@ -152,7 +172,8 @@ public class DocumentService {
                     .build();
 
             ResponseInputStream<GetObjectResponse> s3Stream = s3Client.getObject(getRequest);
-            log.info("Streaming document id='{}', key='{}'", id, document.getStorageKey());
+            log.info("Streaming document id='{}', tenantId='{}', key='{}'",
+                    id, context.tenantId(), document.getStorageKey());
 
             return new DocumentDownload(
                     document.getOriginalFileName(),
@@ -177,10 +198,11 @@ public class DocumentService {
     }
 
     /**
-     * Deletes a document from both SILO object storage and PostgreSQL.
+     * Deletes a tenant-owned document from both SILO object storage and PostgreSQL.
      */
-    public void deleteDocument(UUID id) {
-        Document document = findDocumentOrThrow(id);
+    public void deleteDocument(UUID id, TenantContext context) {
+        requireTenantContext(context);
+        Document document = findTenantDocumentOrThrow(id, context.tenantId());
         String bucket = s3Properties.getBucket();
 
         try {
@@ -196,13 +218,42 @@ public class DocumentService {
         }
 
         documentRepository.delete(document);
-        log.info("Deleted document id='{}', key='{}'", id, document.getStorageKey());
+        log.info("Deleted document id='{}', tenantId='{}', key='{}'",
+                id, context.tenantId(), document.getStorageKey());
         documentEventPublisher.publishDocumentDeleted(document);
     }
 
-    private Document findDocumentOrThrow(UUID id) {
-        return documentRepository.findById(id)
+    public static String buildTenantStorageKey(UUID tenantId, String storedFileName) {
+        return "tenants/" + tenantId + "/documents/" + storedFileName;
+    }
+
+    private Document findTenantDocumentOrThrow(UUID id, UUID tenantId) {
+        return documentRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new DocumentNotFoundException("Document not found with id: " + id));
+    }
+
+    private void requireTenantContext(TenantContext context) {
+        if (context == null || context.tenantId() == null || context.userId() == null) {
+            throw new AccessDeniedException("Authenticated tenant context is required");
+        }
+    }
+
+    private Set<String> normalizeAllowedRoles(List<String> requestedRoles) {
+        if (requestedRoles == null || requestedRoles.isEmpty()) {
+            return DEFAULT_ALLOWED_ROLES;
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String role : requestedRoles) {
+            if (!StringUtils.hasText(role)) {
+                continue;
+            }
+            String candidate = role.trim().toUpperCase(Locale.ROOT);
+            if (!ROLE_NAME_PATTERN.matcher(candidate).matches()) {
+                throw new InvalidDocumentException("Invalid allowed role name: " + role);
+            }
+            normalized.add(candidate);
+        }
+        return normalized.isEmpty() ? DEFAULT_ALLOWED_ROLES : Set.copyOf(normalized);
     }
 
     private void uploadToS3(String bucket, String storageKey, String contentType, byte[] content) {

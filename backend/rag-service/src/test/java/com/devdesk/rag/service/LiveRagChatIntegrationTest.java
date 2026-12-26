@@ -6,6 +6,7 @@ import com.devdesk.rag.dto.ChatRequest;
 import com.devdesk.rag.dto.ChatSessionDetailResponse;
 import com.devdesk.rag.dto.DocumentProcessingResponse;
 import com.devdesk.rag.entity.ChatRole;
+import com.devdesk.rag.security.TenantContext;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -18,9 +19,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.UUID;
 
@@ -56,8 +60,15 @@ class LiveRagChatIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     @Test
     void endToEndRagChatWithRealGeminiPgVectorAndGroq() throws IOException {
+        UUID tenantId = UUID.randomUUID();
+        TenantContext context = new TenantContext(
+                UUID.randomUUID(), tenantId, "acme", "TENANT",
+                Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "RAG_CHAT", "RAG_SEARCH", "DOCUMENT_DELETE"), 1L);
         UUID docId = UUID.randomUUID();
         UUID sessionId = null;
 
@@ -70,11 +81,11 @@ class LiveRagChatIntegrationTest {
         );
 
         try {
-            DocumentProcessingResponse processed = processingService.processDocument(file, docId);
+            DocumentProcessingResponse processed = processingService.processDocument(file, docId, null, context);
             assertThat(processed.totalChunks()).isGreaterThanOrEqualTo(1);
 
             ChatAnswerResponse answer = ragChatService.ask(
-                    new ChatRequest("How do I request staging server access?", null, 3, docId));
+                    new ChatRequest("How do I request staging server access?", null, 3, docId), context);
             sessionId = answer.sessionId();
 
             assertThat(sessionId).isNotNull();
@@ -86,18 +97,18 @@ class LiveRagChatIntegrationTest {
             assertThat(answer.citations().get(0).originalFileName()).isEqualTo("staging-access-policy.pdf");
             assertThat(answer.citations().get(0).pageNumber()).isEqualTo(1);
 
-            ChatSessionDetailResponse session = ragChatService.getSession(sessionId);
+            ChatSessionDetailResponse session = ragChatService.getSession(sessionId, context);
             assertThat(session.messages()).hasSize(2);
             assertThat(session.messages().get(0).role()).isEqualTo(ChatRole.USER);
             assertThat(session.messages().get(1).role()).isEqualTo(ChatRole.ASSISTANT);
             assertThat(session.messages().get(1).citations()).isNotEmpty();
 
-            ChatMessageResponse rated = ragChatService.submitFeedback(answer.messageId(), 1);
+            ChatMessageResponse rated = ragChatService.submitFeedback(answer.messageId(), 1, context);
             assertThat(rated.feedback()).isEqualTo(1);
 
-            ragChatService.deleteSession(sessionId);
+            ragChatService.deleteSession(sessionId, context);
             sessionId = null;
-            processingService.deleteChunksByDocumentId(docId);
+            processingService.deleteChunksByDocumentId(docId, context);
         } finally {
             if (sessionId != null) {
                 jdbcTemplate.update(

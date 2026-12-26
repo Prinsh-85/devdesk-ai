@@ -13,7 +13,13 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, UU
 
     List<DocumentChunk> findByDocumentIdOrderByChunkIndexAsc(UUID documentId);
 
+    List<DocumentChunk> findByTenantIdAndDocumentIdOrderByChunkIndexAsc(UUID tenantId, UUID documentId);
+
     void deleteByDocumentId(UUID documentId);
 
+    void deleteByTenantIdAndDocumentId(UUID tenantId, UUID documentId);
+
     boolean existsByDocumentId(UUID documentId);
+
+    boolean existsByTenantIdAndDocumentId(UUID tenantId, UUID documentId);
 }

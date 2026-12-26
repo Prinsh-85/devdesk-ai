@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.util.Set;
 
 /**
  * Publishes document upload and deletion events to Apache Kafka so downstream services
@@ -32,6 +33,9 @@ public class DocumentEventPublisher {
     public void publishDocumentUploaded(Document document, String bucket) {
         DocumentUploadedEvent event = new DocumentUploadedEvent(
                 document.getId(),
+                document.getTenantId(),
+                document.getUploadedBy(),
+                document.getAllowedRoles() != null ? Set.copyOf(document.getAllowedRoles()) : Set.of(),
                 document.getOriginalFileName(),
                 document.getStoredFileName(),
                 document.getContentType(),
@@ -49,6 +53,7 @@ public class DocumentEventPublisher {
     public void publishDocumentDeleted(Document document) {
         DocumentDeletedEvent event = new DocumentDeletedEvent(
                 document.getId(),
+                document.getTenantId(),
                 document.getStorageKey(),
                 Instant.now()
         );

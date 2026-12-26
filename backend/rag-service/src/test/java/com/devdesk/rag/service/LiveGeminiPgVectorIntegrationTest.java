@@ -3,6 +3,7 @@ package com.devdesk.rag.service;
 import com.devdesk.rag.dto.DocumentProcessingResponse;
 import com.devdesk.rag.dto.SimilarChunkResponse;
 import com.devdesk.rag.repository.DocumentChunkRepository;
+import com.devdesk.rag.security.TenantContext;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -17,11 +18,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.UUID;
 
@@ -65,10 +68,17 @@ class LiveGeminiPgVectorIntegrationTest {
     @MockitoBean
     private ChatModel chatModel;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     @Test
     void generateRealGeminiEmbeddingsAndQueryPgVector() throws IOException {
         assertThat(embeddingModel.embed("DevDesk AI embedding dimension probe")).hasSize(768);
 
+        UUID tenantId = UUID.randomUUID();
+        TenantContext context = new TenantContext(
+                UUID.randomUUID(), tenantId, "acme", "TENANT",
+                Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "RAG_SEARCH", "DOCUMENT_DELETE"), 1L);
         UUID docId = UUID.randomUUID();
         MockMultipartFile file = new MockMultipartFile(
                 "file",
@@ -78,17 +88,17 @@ class LiveGeminiPgVectorIntegrationTest {
         );
 
         try {
-            DocumentProcessingResponse processed = processingService.processDocument(file, docId);
+            DocumentProcessingResponse processed = processingService.processDocument(file, docId, null, context);
             assertThat(processed.totalChunks()).isGreaterThanOrEqualTo(1);
 
             List<SimilarChunkResponse> results = vectorStoreService.similaritySearch(
-                    "How do I get staging cluster access?", 3, docId);
+                    context, "How do I get staging cluster access?", 3, docId);
             assertThat(results).isNotEmpty();
             assertThat(results.get(0).documentId()).isEqualTo(docId);
             assertThat(results.get(0).originalFileName()).isEqualTo("devops-runbook.pdf");
             assertThat(results.get(0).pageNumber()).isEqualTo(1);
 
-            processingService.deleteChunksByDocumentId(docId);
+            processingService.deleteChunksByDocumentId(docId, context);
             Integer remaining = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,

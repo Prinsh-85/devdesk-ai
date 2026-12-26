@@ -80,6 +80,15 @@ public class RbacController {
         return ResponseEntity.ok(rbacService.deactivateRole(principal.tenantId(), roleId));
     }
 
+    @PatchMapping("/roles/{roleId}/activate")
+    @PreAuthorize("hasAuthority('ROLE_MANAGE')")
+    public ResponseEntity<RoleResponse> activateRole(
+            @PathVariable UUID roleId,
+            JwtAuthenticationToken authentication) {
+        AuthenticatedPrincipal principal = AuthenticatedPrincipal.fromAuthentication(authentication);
+        return ResponseEntity.ok(rbacService.activateRole(principal.tenantId(), roleId));
+    }
+
     @GetMapping("/users")
     @PreAuthorize("hasAuthority('USER_MANAGE')")
     public ResponseEntity<List<UserSummaryResponse>> listUsers(JwtAuthenticationToken authentication) {

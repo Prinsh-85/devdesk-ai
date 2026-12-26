@@ -28,6 +28,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.UUID;
 
 /**
  * Configures BCrypt password hashing and RS256 RSA keypair beans for JWT signing and JWKS exposure.
@@ -44,13 +45,20 @@ public class RsaKeyConfig {
 
     @Bean
     public RSAKey rsaSigningKey(AuthJwtProperties properties) {
+        boolean configuredPrivateKey = StringUtils.hasText(properties.getPrivateKeyPem());
         KeyPair keyPair = resolveKeyPair(properties);
         RSAPublicKey publicKey = (RSAPublicKey) keyPair.getPublic();
         RSAPrivateKey privateKey = (RSAPrivateKey) keyPair.getPrivate();
 
+        // Use a unique kid for ephemeral dev keys so Gateway/microservices auto-refresh JWKS on auth-service restart.
+        String effectiveKeyId = configuredPrivateKey
+                ? properties.getKeyId()
+                : properties.getKeyId() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        properties.setKeyId(effectiveKeyId);
+
         return new RSAKey.Builder(publicKey)
                 .privateKey(privateKey)
-                .keyID(properties.getKeyId())
+                .keyID(effectiveKeyId)
                 .build();
     }
 

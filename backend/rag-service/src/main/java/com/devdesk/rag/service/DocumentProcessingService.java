@@ -10,7 +10,9 @@ import com.devdesk.rag.exception.DocumentExtractionException;
 import com.devdesk.rag.exception.EmptyDocumentException;
 import com.devdesk.rag.exception.UnsupportedDocumentTypeException;
 import com.devdesk.rag.repository.DocumentChunkRepository;
+import com.devdesk.rag.security.TenantContext;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -18,19 +20,24 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Orchestrates PDF/DOCX text extraction, configurable chunking, and persistence in PostgreSQL.
+ * Orchestrates tenant-scoped PDF/DOCX text extraction, configurable chunking,
+ * PostgreSQL chunk persistence, and pgvector indexing.
  */
 @Slf4j
 @Service
 public class DocumentProcessingService {
+
+    private static final List<String> DEFAULT_ALLOWED_ROLES = List.of("ADMIN", "EMPLOYEE", "SUPPORT_AGENT");
 
     private final Map<String, DocumentTextExtractor> extractorsByExtension;
     private final TextChunker textChunker;
@@ -56,31 +63,45 @@ public class DocumentProcessingService {
     }
 
     /**
-     * Extracts text from the uploaded PDF/DOCX file, chunks it, and stores the chunks in PostgreSQL.
+     * Extracts text from the uploaded PDF/DOCX file, chunks it, and stores tenant-scoped chunks and vectors.
      */
     @Transactional
-    public DocumentProcessingResponse processDocument(MultipartFile file, UUID requestedDocumentId) {
+    public DocumentProcessingResponse processDocument(
+            MultipartFile file,
+            UUID requestedDocumentId,
+            Collection<String> allowedRoles,
+            TenantContext context) {
+        if (context == null || context.tenantId() == null) {
+            throw new AccessDeniedException("Authenticated tenant context is required");
+        }
         if (file == null || file.isEmpty()) {
             throw new EmptyDocumentException("Uploaded document must not be empty");
         }
         return processDocument(
+                context.tenantId(),
                 requestedDocumentId,
                 file.getOriginalFilename(),
                 file.getContentType(),
-                readBytes(file)
+                readBytes(file),
+                allowedRoles
         );
     }
 
     /**
      * Extracts text from raw PDF/DOCX bytes (e.g., downloaded from SILO via Kafka event),
-     * chunks it, persists chunks, and indexes vectors in pgvector.
+     * chunks it, persists tenant-scoped chunks, and indexes vectors in pgvector.
      */
     @Transactional
     public DocumentProcessingResponse processDocument(
+            UUID tenantId,
             UUID requestedDocumentId,
             String rawFileName,
             String rawContentType,
-            byte[] content) {
+            byte[] content,
+            Collection<String> allowedRoles) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("tenantId must not be null");
+        }
         if (content == null || content.length == 0) {
             throw new EmptyDocumentException("Uploaded document must not be empty");
         }
@@ -102,13 +123,17 @@ public class DocumentProcessingService {
         }
 
         UUID documentId = (requestedDocumentId != null) ? requestedDocumentId : UUID.randomUUID();
+        List<String> normalizedRoles = normalizeAllowedRoles(allowedRoles);
+        String allowedRolesCsv = String.join(",", normalizedRoles);
         Instant now = Instant.now();
 
-        documentChunkRepository.deleteByDocumentId(documentId);
+        documentChunkRepository.deleteByTenantIdAndDocumentId(tenantId, documentId);
 
         List<DocumentChunk> entities = rawChunks.stream()
                 .map(chunk -> DocumentChunk.builder()
+                        .tenantId(tenantId)
                         .documentId(documentId)
+                        .allowedRoles(allowedRolesCsv)
                         .originalFileName(originalFileName)
                         .pageNumber(chunk.pageNumber())
                         .chunkIndex(chunk.chunkIndex())
@@ -118,14 +143,14 @@ public class DocumentProcessingService {
                 .toList();
 
         List<DocumentChunk> savedChunks = documentChunkRepository.saveAll(entities);
-        vectorStoreService.indexChunks(documentId, savedChunks);
+        vectorStoreService.indexChunks(tenantId, documentId, savedChunks, Set.copyOf(normalizedRoles));
 
         List<DocumentChunkResponse> chunkResponses = savedChunks.stream()
                 .map(DocumentChunkResponse::from)
                 .toList();
 
-        log.info("Processed documentId='{}', file='{}', type='{}', pages={}, chunks={}",
-                documentId, originalFileName, extension, pages.size(), chunkResponses.size());
+        log.info("Processed tenantId='{}', documentId='{}', file='{}', type='{}', pages={}, chunks={}",
+                tenantId, documentId, originalFileName, extension, pages.size(), chunkResponses.size());
 
         return new DocumentProcessingResponse(
                 documentId,
@@ -140,13 +165,20 @@ public class DocumentProcessingService {
     }
 
     /**
-     * Returns all stored chunks for a document ordered by chunk index.
+     * Returns all stored chunks for a document within the caller's tenant if role access is granted.
      */
     @Transactional(readOnly = true)
-    public List<DocumentChunkResponse> getChunksByDocumentId(UUID documentId) {
-        List<DocumentChunk> chunks = documentChunkRepository.findByDocumentIdOrderByChunkIndexAsc(documentId);
+    public List<DocumentChunkResponse> getChunksByDocumentId(UUID documentId, TenantContext context) {
+        if (context == null || context.tenantId() == null) {
+            throw new AccessDeniedException("Authenticated tenant context is required");
+        }
+        List<DocumentChunk> chunks = documentChunkRepository
+                .findByTenantIdAndDocumentIdOrderByChunkIndexAsc(context.tenantId(), documentId);
         if (chunks.isEmpty()) {
             throw new DocumentChunksNotFoundException("No processed chunks found for documentId: " + documentId);
+        }
+        if (!context.canAccessRoles(chunks.get(0).getAllowedRoleSet())) {
+            throw new AccessDeniedException("You do not have permission to access chunks for this document");
         }
         return chunks.stream()
                 .map(DocumentChunkResponse::from)
@@ -154,31 +186,52 @@ public class DocumentProcessingService {
     }
 
     /**
-     * Deletes all stored chunks associated with the given document ID.
+     * Deletes all stored chunks and vectors associated with {@code (tenantId, documentId)}.
      */
     @Transactional
-    public void deleteChunksByDocumentId(UUID documentId) {
-        if (!documentChunkRepository.existsByDocumentId(documentId)) {
+    public void deleteChunksByDocumentId(UUID documentId, TenantContext context) {
+        if (context == null || context.tenantId() == null) {
+            throw new AccessDeniedException("Authenticated tenant context is required");
+        }
+        UUID tenantId = context.tenantId();
+        if (!documentChunkRepository.existsByTenantIdAndDocumentId(tenantId, documentId)) {
             throw new DocumentChunksNotFoundException("No processed chunks found for documentId: " + documentId);
         }
-        vectorStoreService.deleteDocumentVectors(documentId);
-        documentChunkRepository.deleteByDocumentId(documentId);
-        log.info("Deleted chunks and vectors for documentId='{}'", documentId);
+        vectorStoreService.deleteDocumentVectors(tenantId, documentId);
+        documentChunkRepository.deleteByTenantIdAndDocumentId(tenantId, documentId);
+        log.info("Deleted chunks and vectors for tenantId='{}', documentId='{}'", tenantId, documentId);
     }
 
     /**
-     * Idempotent deletion used by async Kafka deletion events so missing chunks do not fail cleanup.
+     * Idempotent tenant-scoped deletion used by async Kafka deletion events.
      */
     @Transactional
-    public void deleteDocumentDataIfPresent(UUID documentId) {
+    public void deleteDocumentDataIfPresent(UUID tenantId, UUID documentId) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("tenantId must not be null");
+        }
         if (documentId == null) {
             throw new IllegalArgumentException("documentId must not be null");
         }
-        vectorStoreService.deleteDocumentVectors(documentId);
-        if (documentChunkRepository.existsByDocumentId(documentId)) {
-            documentChunkRepository.deleteByDocumentId(documentId);
+        vectorStoreService.deleteDocumentVectors(tenantId, documentId);
+        if (documentChunkRepository.existsByTenantIdAndDocumentId(tenantId, documentId)) {
+            documentChunkRepository.deleteByTenantIdAndDocumentId(tenantId, documentId);
         }
-        log.info("Completed idempotent chunk and vector cleanup for documentId='{}'", documentId);
+        log.info("Completed idempotent chunk and vector cleanup for tenantId='{}', documentId='{}'",
+                tenantId, documentId);
+    }
+
+    private List<String> normalizeAllowedRoles(Collection<String> requestedRoles) {
+        if (requestedRoles == null || requestedRoles.isEmpty()) {
+            return DEFAULT_ALLOWED_ROLES;
+        }
+        List<String> normalized = requestedRoles.stream()
+                .filter(StringUtils::hasText)
+                .map(r -> r.trim().toUpperCase(Locale.ROOT))
+                .distinct()
+                .sorted()
+                .toList();
+        return normalized.isEmpty() ? DEFAULT_ALLOWED_ROLES : normalized;
     }
 
     private void validateContentType(String rawContentType, DocumentTextExtractor extractor, String extension) {

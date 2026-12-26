@@ -10,6 +10,7 @@ import com.devdesk.document.exception.DocumentTooLargeException;
 import com.devdesk.document.exception.InvalidDocumentException;
 import com.devdesk.document.exception.StorageOperationException;
 import com.devdesk.document.repository.DocumentRepository;
+import com.devdesk.document.security.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +19,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.unit.DataSize;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -38,6 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +59,15 @@ class DocumentServiceTest {
     private static final String PDF_MIME = "application/pdf";
     private static final String DOCX_MIME =
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    private static final UUID TENANT_A = UUID.randomUUID();
+    private static final UUID USER_A = UUID.randomUUID();
+    private static final TenantContext ADMIN_A = new TenantContext(
+            USER_A, TENANT_A, "acme", "TENANT",
+            Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "DOCUMENT_READ", "DOCUMENT_DELETE"), 1L);
+    private static final TenantContext EMPLOYEE_A = new TenantContext(
+            UUID.randomUUID(), TENANT_A, "acme", "TENANT",
+            Set.of("EMPLOYEE"), Set.of("DOCUMENT_READ"), 1L);
 
     @Mock
     private DocumentRepository documentRepository;
@@ -82,7 +94,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    void uploadDocument_uploadsPdfToS3AndPersistsMetadata() {
+    void uploadDocument_uploadsPdfWithTenantPrefixedKeyAndPersistsMetadata() {
         byte[] content = "%PDF-1.7 sample content".getBytes(StandardCharsets.UTF_8);
         MockMultipartFile file = new MockMultipartFile("file", "guide.pdf", PDF_MIME, content);
         UUID generatedId = UUID.randomUUID();
@@ -95,14 +107,17 @@ class DocumentServiceTest {
             return doc;
         });
 
-        DocumentResponse response = documentService.uploadDocument(file);
+        DocumentResponse response = documentService.uploadDocument(file, List.of("ADMIN", "HR_SPECIALIST"), ADMIN_A);
 
         assertThat(response.id()).isEqualTo(generatedId);
+        assertThat(response.tenantId()).isEqualTo(TENANT_A);
+        assertThat(response.uploadedBy()).isEqualTo(USER_A);
+        assertThat(response.allowedRoles()).containsExactlyInAnyOrder("ADMIN", "HR_SPECIALIST");
         assertThat(response.originalFileName()).isEqualTo("guide.pdf");
         assertThat(response.storedFileName()).endsWith(".pdf");
         assertThat(response.contentType()).isEqualTo(PDF_MIME);
         assertThat(response.fileSize()).isEqualTo(content.length);
-        assertThat(response.storageKey()).isEqualTo("documents/" + response.storedFileName());
+        assertThat(response.storageKey()).isEqualTo("tenants/" + TENANT_A + "/documents/" + response.storedFileName());
         assertThat(response.uploadedAt()).isNotNull();
 
         ArgumentCaptor<PutObjectRequest> putCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
@@ -115,7 +130,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    void uploadDocument_uploadsDocxToS3AndPersistsMetadata() {
+    void uploadDocument_uploadsDocxToS3AndDefaultsAllowedRoles() {
         byte[] content = new byte[]{0x50, 0x4B, 0x03, 0x04, 0x14};
         MockMultipartFile file = new MockMultipartFile("file", "policy.DOCX", DOCX_MIME, content);
 
@@ -127,11 +142,12 @@ class DocumentServiceTest {
             return doc;
         });
 
-        DocumentResponse response = documentService.uploadDocument(file);
+        DocumentResponse response = documentService.uploadDocument(file, null, ADMIN_A);
 
         assertThat(response.originalFileName()).isEqualTo("policy.DOCX");
         assertThat(response.storedFileName()).endsWith(".docx");
         assertThat(response.contentType()).isEqualTo(DOCX_MIME);
+        assertThat(response.allowedRoles()).containsExactlyInAnyOrder("ADMIN", "EMPLOYEE", "SUPPORT_AGENT");
     }
 
     @Test
@@ -147,7 +163,7 @@ class DocumentServiceTest {
             return doc;
         });
 
-        DocumentResponse response = documentService.uploadDocument(file);
+        DocumentResponse response = documentService.uploadDocument(file, null, ADMIN_A);
 
         assertThat(response.originalFileName()).isEqualTo("runbook.pdf");
     }
@@ -157,7 +173,7 @@ class DocumentServiceTest {
         byte[] content = "%PDF-1.4".getBytes(StandardCharsets.UTF_8);
         MockMultipartFile file = new MockMultipartFile("file", "report\0.pdf", PDF_MIME, content);
 
-        assertThatThrownBy(() -> documentService.uploadDocument(file))
+        assertThatThrownBy(() -> documentService.uploadDocument(file, null, ADMIN_A))
                 .isInstanceOf(InvalidDocumentException.class)
                 .hasMessageContaining("valid filename");
 
@@ -168,7 +184,7 @@ class DocumentServiceTest {
     void uploadDocument_throwsInvalidDocumentException_whenFileIsEmpty() {
         MockMultipartFile emptyFile = new MockMultipartFile("file", "empty.pdf", PDF_MIME, new byte[0]);
 
-        assertThatThrownBy(() -> documentService.uploadDocument(emptyFile))
+        assertThatThrownBy(() -> documentService.uploadDocument(emptyFile, null, ADMIN_A))
                 .isInstanceOf(InvalidDocumentException.class)
                 .hasMessageContaining("empty");
 
@@ -180,7 +196,7 @@ class DocumentServiceTest {
         MockMultipartFile textFile = new MockMultipartFile(
                 "file", "notes.txt", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(textFile))
+        assertThatThrownBy(() -> documentService.uploadDocument(textFile, null, ADMIN_A))
                 .isInstanceOf(InvalidDocumentException.class)
                 .hasMessageContaining("Only PDF and DOCX");
 
@@ -192,7 +208,7 @@ class DocumentServiceTest {
         MockMultipartFile spoofed = new MockMultipartFile(
                 "file", "script.pdf", "text/plain", "not a pdf".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(spoofed))
+        assertThatThrownBy(() -> documentService.uploadDocument(spoofed, null, ADMIN_A))
                 .isInstanceOf(InvalidDocumentException.class)
                 .hasMessageContaining("does not match");
 
@@ -205,7 +221,7 @@ class DocumentServiceTest {
         MockMultipartFile largeFile = new MockMultipartFile(
                 "file", "big.pdf", PDF_MIME, "1234567890".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(largeFile))
+        assertThatThrownBy(() -> documentService.uploadDocument(largeFile, null, ADMIN_A))
                 .isInstanceOf(DocumentTooLargeException.class)
                 .hasMessageContaining("exceeds maximum allowed limit");
 
@@ -219,7 +235,7 @@ class DocumentServiceTest {
         when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenThrow(S3Exception.builder().statusCode(500).message("S3 failure").build());
 
-        assertThatThrownBy(() -> documentService.uploadDocument(file))
+        assertThatThrownBy(() -> documentService.uploadDocument(file, null, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to upload");
 
@@ -233,7 +249,7 @@ class DocumentServiceTest {
         when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenThrow(SdkClientException.create("Connection refused"));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(file))
+        assertThatThrownBy(() -> documentService.uploadDocument(file, null, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to upload");
 
@@ -249,14 +265,14 @@ class DocumentServiceTest {
         when(documentRepository.save(any(Document.class)))
                 .thenThrow(new IllegalStateException("DB connection error"));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(file))
+        assertThatThrownBy(() -> documentService.uploadDocument(file, null, ADMIN_A))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("DB connection error");
 
         ArgumentCaptor<DeleteObjectRequest> deleteCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
         verify(s3Client).deleteObject(deleteCaptor.capture());
         assertThat(deleteCaptor.getValue().bucket()).isEqualTo(TEST_BUCKET);
-        assertThat(deleteCaptor.getValue().key()).startsWith("documents/");
+        assertThat(deleteCaptor.getValue().key()).startsWith("tenants/" + TENANT_A + "/documents/");
     }
 
     @Test
@@ -270,7 +286,7 @@ class DocumentServiceTest {
         when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
                 .thenThrow(SdkClientException.create("S3 unreachable during rollback"));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(file))
+        assertThatThrownBy(() -> documentService.uploadDocument(file, null, ADMIN_A))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("DB connection error");
 
@@ -278,40 +294,60 @@ class DocumentServiceTest {
     }
 
     @Test
-    void listDocuments_returnsAllDocumentsOrderedByUploadTime() {
-        UUID id = UUID.randomUUID();
-        Document doc = Document.builder()
-                .id(id)
+    void listDocuments_filtersByTenantAndCallerRoles() {
+        UUID publicDocId = UUID.randomUUID();
+        UUID restrictedDocId = UUID.randomUUID();
+        Document publicDoc = Document.builder()
+                .id(publicDocId)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN", "EMPLOYEE"))
                 .originalFileName("kb.pdf")
-                .storedFileName(id + ".pdf")
+                .storedFileName(publicDocId + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(128L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + publicDocId + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findAllByOrderByUploadedAtDesc()).thenReturn(List.of(doc));
+        Document adminOnlyDoc = Document.builder()
+                .id(restrictedDocId)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
+                .originalFileName("payroll.pdf")
+                .storedFileName(restrictedDocId + ".pdf")
+                .contentType(PDF_MIME)
+                .fileSize(128L)
+                .storageKey("tenants/" + TENANT_A + "/documents/" + restrictedDocId + ".pdf")
+                .uploadedAt(Instant.now())
+                .build();
+        when(documentRepository.findAllByTenantIdOrderByUploadedAtDesc(TENANT_A))
+                .thenReturn(List.of(publicDoc, adminOnlyDoc));
 
-        List<DocumentResponse> result = documentService.listDocuments();
+        List<DocumentResponse> employeeDocs = documentService.listDocuments(EMPLOYEE_A);
+        List<DocumentResponse> adminDocs = documentService.listDocuments(ADMIN_A);
 
-        assertThat(result).hasSize(1);
-        assertThat(result.get(0).id()).isEqualTo(id);
-        assertThat(result.get(0).originalFileName()).isEqualTo("kb.pdf");
+        assertThat(employeeDocs).extracting(DocumentResponse::id).containsExactly(publicDocId);
+        assertThat(adminDocs).extracting(DocumentResponse::id).containsExactly(publicDocId, restrictedDocId);
     }
 
     @Test
-    void downloadDocument_streamsBytesFromS3_whenDocumentExists() throws IOException {
+    void downloadDocument_streamsBytesFromS3_whenTenantAndRoleAuthorized() throws IOException {
         UUID id = UUID.randomUUID();
         byte[] payload = "document-content".getBytes(StandardCharsets.UTF_8);
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("EMPLOYEE"))
                 .originalFileName("manual.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize((long) payload.length)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
 
         ResponseInputStream<GetObjectResponse> s3Stream = new ResponseInputStream<>(
                 GetObjectResponse.builder().contentLength((long) payload.length).build(),
@@ -319,7 +355,7 @@ class DocumentServiceTest {
         );
         when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(s3Stream);
 
-        DocumentDownload download = documentService.downloadDocument(id);
+        DocumentDownload download = documentService.downloadDocument(id, EMPLOYEE_A);
 
         assertThat(download.originalFileName()).isEqualTo("manual.pdf");
         assertThat(download.contentType()).isEqualTo(PDF_MIME);
@@ -333,11 +369,34 @@ class DocumentServiceTest {
     }
 
     @Test
-    void downloadDocument_throwsDocumentNotFoundException_whenDocumentDoesNotExist() {
+    void downloadDocument_throwsAccessDenied_whenEmployeeDownloadsAdminOnlyDocument() {
         UUID id = UUID.randomUUID();
-        when(documentRepository.findById(id)).thenReturn(Optional.empty());
+        Document doc = Document.builder()
+                .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
+                .originalFileName("secret-audit.pdf")
+                .storedFileName(id + ".pdf")
+                .contentType(PDF_MIME)
+                .fileSize(100L)
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
+                .uploadedAt(Instant.now())
+                .build();
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
 
-        assertThatThrownBy(() -> documentService.downloadDocument(id))
+        assertThatThrownBy(() -> documentService.downloadDocument(id, EMPLOYEE_A))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    void downloadDocument_throwsDocumentNotFoundException_whenDocumentBelongsToAnotherTenant() {
+        UUID id = UUID.randomUUID();
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> documentService.downloadDocument(id, ADMIN_A))
                 .isInstanceOf(DocumentNotFoundException.class)
                 .hasMessageContaining(id.toString());
 
@@ -349,18 +408,21 @@ class DocumentServiceTest {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("missing.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(10L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenThrow(NoSuchKeyException.builder().statusCode(404).message("No such key").build());
 
-        assertThatThrownBy(() -> documentService.downloadDocument(id))
+        assertThatThrownBy(() -> documentService.downloadDocument(id, ADMIN_A))
                 .isInstanceOf(DocumentNotFoundException.class)
                 .hasMessageContaining(id.toString());
     }
@@ -370,18 +432,21 @@ class DocumentServiceTest {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("manual.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(10L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenThrow(S3Exception.builder().statusCode(500).message("Internal Error").build());
 
-        assertThatThrownBy(() -> documentService.downloadDocument(id))
+        assertThatThrownBy(() -> documentService.downloadDocument(id, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to download");
     }
@@ -391,28 +456,31 @@ class DocumentServiceTest {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("manual.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(10L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenThrow(SdkClientException.create("Connection refused"));
 
-        assertThatThrownBy(() -> documentService.downloadDocument(id))
+        assertThatThrownBy(() -> documentService.downloadDocument(id, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to connect");
     }
 
     @Test
-    void deleteDocument_throwsDocumentNotFoundException_whenDocumentDoesNotExist() {
+    void deleteDocument_throwsDocumentNotFoundException_whenDocumentDoesNotExistInTenant() {
         UUID id = UUID.randomUUID();
-        when(documentRepository.findById(id)).thenReturn(Optional.empty());
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> documentService.deleteDocument(id))
+        assertThatThrownBy(() -> documentService.deleteDocument(id, ADMIN_A))
                 .isInstanceOf(DocumentNotFoundException.class)
                 .hasMessageContaining(id.toString());
 
@@ -420,20 +488,23 @@ class DocumentServiceTest {
     }
 
     @Test
-    void deleteDocument_deletesFromS3AndRepository_whenDocumentExists() {
+    void deleteDocument_deletesFromS3AndRepository_whenDocumentExistsInTenant() {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("old.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(64L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
 
-        documentService.deleteDocument(id);
+        documentService.deleteDocument(id, ADMIN_A);
 
         ArgumentCaptor<DeleteObjectRequest> deleteCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
         verify(s3Client).deleteObject(deleteCaptor.capture());
@@ -448,18 +519,21 @@ class DocumentServiceTest {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("old.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(64L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
         when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
                 .thenThrow(SdkClientException.create("Connection refused"));
 
-        assertThatThrownBy(() -> documentService.deleteDocument(id))
+        assertThatThrownBy(() -> documentService.deleteDocument(id, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to delete");
 
@@ -472,18 +546,21 @@ class DocumentServiceTest {
         UUID id = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(id)
+                .tenantId(TENANT_A)
+                .uploadedBy(USER_A)
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("old.pdf")
                 .storedFileName(id + ".pdf")
                 .contentType(PDF_MIME)
                 .fileSize(64L)
-                .storageKey("documents/" + id + ".pdf")
+                .storageKey("tenants/" + TENANT_A + "/documents/" + id + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
-        when(documentRepository.findById(id)).thenReturn(Optional.of(doc));
+        when(documentRepository.findByIdAndTenantId(id, TENANT_A)).thenReturn(Optional.of(doc));
         when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
                 .thenThrow(S3Exception.builder().statusCode(500).message("S3 delete failure").build());
 
-        assertThatThrownBy(() -> documentService.deleteDocument(id))
+        assertThatThrownBy(() -> documentService.deleteDocument(id, ADMIN_A))
                 .isInstanceOf(StorageOperationException.class)
                 .hasMessageContaining("Failed to delete");
 

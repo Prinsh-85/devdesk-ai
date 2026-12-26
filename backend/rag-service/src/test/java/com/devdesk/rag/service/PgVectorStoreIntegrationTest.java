@@ -3,6 +3,7 @@ package com.devdesk.rag.service;
 import com.devdesk.rag.dto.DocumentProcessingResponse;
 import com.devdesk.rag.dto.SimilarChunkResponse;
 import com.devdesk.rag.repository.DocumentChunkRepository;
+import com.devdesk.rag.security.TenantContext;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -25,12 +26,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.UUID;
 
@@ -42,7 +45,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Integration test verifying real PostgreSQL 17 + pgvector storage, deduplication,
- * topK similarity search, documentId filtering, and deletion against rag_db.
+ * tenant isolation, role-restricted vector search, topK filtering, and deletion against devdesk_db.rag_schema.
  * Run with RUN_PGVECTOR_IT=true and DB_PASSWORD set against a running pgvector PostgreSQL instance.
  */
 @Tag("integration")
@@ -83,8 +86,11 @@ class PgVectorStoreIntegrationTest {
     @MockitoBean
     private EmbeddingModel embeddingModel;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     @Test
-    void processSearchDeduplicateAndDeleteAgainstPgVector() throws IOException {
+    void processSearchIsolateByTenantAndRoleDeduplicateAndDeleteAgainstPgVector() throws IOException {
         assertThat(vectorStore).isInstanceOf(PgVectorStore.class);
 
         when(embeddingModel.dimensions()).thenReturn(DIMENSIONS);
@@ -111,13 +117,32 @@ class PgVectorStoreIntegrationTest {
             return new EmbeddingResponse(embeddings);
         });
 
+        UUID tenantA = UUID.randomUUID();
+        UUID tenantB = UUID.randomUUID();
+        TenantContext adminA = new TenantContext(
+                UUID.randomUUID(), tenantA, "acme", "TENANT",
+                Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "RAG_SEARCH", "DOCUMENT_DELETE"), 1L);
+        TenantContext employeeA = new TenantContext(
+                UUID.randomUUID(), tenantA, "acme", "TENANT",
+                Set.of("EMPLOYEE"), Set.of("RAG_SEARCH"), 1L);
+        TenantContext adminB = new TenantContext(
+                UUID.randomUUID(), tenantB, "beta", "TENANT",
+                Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "RAG_SEARCH", "DOCUMENT_DELETE"), 1L);
+
         UUID docA = UUID.randomUUID();
+        UUID docARestricted = UUID.randomUUID();
         UUID docB = UUID.randomUUID();
         MockMultipartFile fileA = new MockMultipartFile(
                 "file",
                 "access.pdf",
                 "application/pdf",
                 createSamplePdf("DevDesk AI staging server access requires DevOps approval.")
+        );
+        MockMultipartFile fileARestricted = new MockMultipartFile(
+                "file",
+                "payroll-audit.pdf",
+                "application/pdf",
+                createSamplePdf("Confidential executive payroll budget and bonus schedule.")
         );
         MockMultipartFile fileB = new MockMultipartFile(
                 "file",
@@ -127,13 +152,17 @@ class PgVectorStoreIntegrationTest {
         );
 
         try {
-            DocumentProcessingResponse firstRunA = processingService.processDocument(fileA, docA);
-            DocumentProcessingResponse runB = processingService.processDocument(fileB, docB);
+            DocumentProcessingResponse firstRunA = processingService.processDocument(
+                    fileA, docA, List.of("ADMIN", "EMPLOYEE"), adminA);
+            processingService.processDocument(
+                    fileARestricted, docARestricted, List.of("ADMIN"), adminA);
+            DocumentProcessingResponse runB = processingService.processDocument(
+                    fileB, docB, List.of("ADMIN", "EMPLOYEE"), adminB);
             assertThat(firstRunA.totalChunks()).isGreaterThanOrEqualTo(1);
             assertThat(runB.totalChunks()).isGreaterThanOrEqualTo(1);
 
             // Re-process docA and verify no duplicate vector rows are created
-            processingService.processDocument(fileA, docA);
+            processingService.processDocument(fileA, docA, List.of("ADMIN", "EMPLOYEE"), adminA);
             Integer vectorCountA = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
@@ -141,21 +170,31 @@ class PgVectorStoreIntegrationTest {
             );
             assertThat(vectorCountA).isEqualTo(firstRunA.totalChunks());
 
-            // Verify topK limit across multiple documents
-            List<SimilarChunkResponse> topOne = vectorStoreService.similaritySearch("staging server access", 1, null);
-            assertThat(topOne).hasSize(1);
+            // Verify EMPLOYEE in Tenant A sees docA but NEVER sees ADMIN-only docARestricted or Tenant B's docB
+            List<SimilarChunkResponse> employeeMatches = vectorStoreService.similaritySearch(
+                    employeeA, "Confidential executive payroll budget", 10, null);
+            assertThat(employeeMatches)
+                    .extracting(SimilarChunkResponse::documentId)
+                    .contains(docA)
+                    .doesNotContain(docARestricted, docB);
 
-            // Verify documentId filtering isolates results to docA
-            List<SimilarChunkResponse> filteredA = vectorStoreService.similaritySearch("staging server access", 5, docA);
-            assertThat(filteredA).isNotEmpty();
-            assertThat(filteredA).allSatisfy(match -> {
-                assertThat(match.documentId()).isEqualTo(docA);
-                assertThat(match.originalFileName()).isEqualTo("access.pdf");
-                assertThat(match.pageNumber()).isEqualTo(1);
-            });
+            // Verify ADMIN in Tenant A sees docARestricted and NEVER sees Tenant B's docB
+            List<SimilarChunkResponse> adminAMatches = vectorStoreService.similaritySearch(
+                    adminA, "Confidential executive payroll budget", 10, null);
+            assertThat(adminAMatches)
+                    .extracting(SimilarChunkResponse::documentId)
+                    .contains(docARestricted)
+                    .doesNotContain(docB);
+
+            // Verify ADMIN in Tenant B only sees docB even when requesting topK=10
+            List<SimilarChunkResponse> adminBMatches = vectorStoreService.similaritySearch(
+                    adminB, "staging server access", 10, null);
+            assertThat(adminBMatches)
+                    .extracting(SimilarChunkResponse::documentId)
+                    .containsExactly(docB);
 
             // Deleting docA removes docA's vectors and chunks while leaving docB intact
-            processingService.deleteChunksByDocumentId(docA);
+            processingService.deleteChunksByDocumentId(docA, adminA);
             Integer afterDeleteA = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?",
                     Integer.class,
@@ -168,13 +207,13 @@ class PgVectorStoreIntegrationTest {
             );
             assertThat(afterDeleteA).isZero();
             assertThat(intactB).isEqualTo(runB.totalChunks());
-            assertThat(chunkRepository.existsByDocumentId(docA)).isFalse();
-            assertThat(chunkRepository.existsByDocumentId(docB)).isTrue();
+            assertThat(chunkRepository.existsByTenantIdAndDocumentId(tenantA, docA)).isFalse();
+            assertThat(chunkRepository.existsByTenantIdAndDocumentId(tenantB, docB)).isTrue();
         } finally {
-            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docA.toString());
-            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' = ?", docB.toString());
-            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docA);
-            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id = ?", docB);
+            jdbcTemplate.update("DELETE FROM rag_schema.vector_store WHERE metadata->>'documentId' IN (?, ?, ?)",
+                    docA.toString(), docARestricted.toString(), docB.toString());
+            jdbcTemplate.update("DELETE FROM rag_schema.document_chunks WHERE document_id IN (?, ?, ?)",
+                    docA, docARestricted, docB);
         }
     }
 

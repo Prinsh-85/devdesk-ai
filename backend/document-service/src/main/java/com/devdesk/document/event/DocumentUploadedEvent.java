@@ -1,6 +1,7 @@
 package com.devdesk.document.event;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -8,6 +9,9 @@ import java.util.UUID;
  */
 public record DocumentUploadedEvent(
         UUID documentId,
+        UUID tenantId,
+        UUID uploadedBy,
+        Set<String> allowedRoles,
         String originalFileName,
         String storedFileName,
         String contentType,

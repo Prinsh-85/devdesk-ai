@@ -9,6 +9,7 @@ import com.devdesk.rag.exception.EmptyDocumentException;
 import com.devdesk.rag.exception.UnsupportedDocumentTypeException;
 import com.devdesk.rag.exception.VectorStorageException;
 import com.devdesk.rag.repository.DocumentChunkRepository;
+import com.devdesk.rag.security.TenantContext;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -21,12 +22,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +47,14 @@ class DocumentProcessingServiceTest {
     private static final String PDF_MIME = "application/pdf";
     private static final String DOCX_MIME =
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    private static final UUID TENANT_A = UUID.randomUUID();
+    private static final TenantContext ADMIN_A = new TenantContext(
+            UUID.randomUUID(), TENANT_A, "acme", "TENANT",
+            Set.of("ADMIN"), Set.of("DOCUMENT_UPLOAD", "DOCUMENT_READ", "DOCUMENT_DELETE"), 1L);
+    private static final TenantContext EMPLOYEE_A = new TenantContext(
+            UUID.randomUUID(), TENANT_A, "acme", "TENANT",
+            Set.of("EMPLOYEE"), Set.of("DOCUMENT_READ"), 1L);
 
     @Mock
     private DocumentChunkRepository documentChunkRepository;
@@ -71,7 +82,7 @@ class DocumentProcessingServiceTest {
     }
 
     @Test
-    void processDocument_extractsChunksAndPersistsMetadataForPdf() throws IOException {
+    void processDocument_extractsChunksAndPersistsTenantMetadataForPdf() throws IOException {
         UUID docId = UUID.randomUUID();
         byte[] pdfBytes = createSamplePdf("DevDesk AI server access guide on page one.");
         MockMultipartFile file = new MockMultipartFile("file", "../../guides/access.pdf", PDF_MIME, pdfBytes);
@@ -84,7 +95,8 @@ class DocumentProcessingServiceTest {
             return items;
         });
 
-        DocumentProcessingResponse response = processingService.processDocument(file, docId);
+        DocumentProcessingResponse response = processingService.processDocument(
+                file, docId, List.of("ADMIN", "SUPPORT_AGENT"), ADMIN_A);
 
         assertThat(response.documentId()).isEqualTo(docId);
         assertThat(response.originalFileName()).isEqualTo("access.pdf");
@@ -92,14 +104,15 @@ class DocumentProcessingServiceTest {
         assertThat(response.totalPages()).isEqualTo(1);
         assertThat(response.totalChunks()).isEqualTo(1);
         assertThat(response.chunks().get(0).metadata())
+                .containsEntry("tenantId", TENANT_A)
                 .containsEntry("documentId", docId)
                 .containsEntry("originalFileName", "access.pdf")
                 .containsEntry("pageNumber", 1)
                 .containsEntry("chunkIndex", 0);
 
-        verify(documentChunkRepository).deleteByDocumentId(docId);
+        verify(documentChunkRepository).deleteByTenantIdAndDocumentId(TENANT_A, docId);
         verify(documentChunkRepository).saveAll(anyList());
-        verify(vectorStoreService).indexChunks(eq(docId), anyList());
+        verify(vectorStoreService).indexChunks(eq(TENANT_A), eq(docId), anyList(), eq(Set.of("ADMIN", "SUPPORT_AGENT")));
     }
 
     @Test
@@ -115,7 +128,7 @@ class DocumentProcessingServiceTest {
             return items;
         });
 
-        DocumentProcessingResponse response = processingService.processDocument(file, null);
+        DocumentProcessingResponse response = processingService.processDocument(file, null, null, ADMIN_A);
 
         assertThat(response.documentId()).isNotNull();
         assertThat(response.originalFileName()).isEqualTo("onboarding.docx");
@@ -128,7 +141,7 @@ class DocumentProcessingServiceTest {
     void processDocument_throwsEmptyDocumentException_whenFileIsEmpty() {
         MockMultipartFile empty = new MockMultipartFile("file", "empty.pdf", PDF_MIME, new byte[0]);
 
-        assertThatThrownBy(() -> processingService.processDocument(empty, null))
+        assertThatThrownBy(() -> processingService.processDocument(empty, null, null, ADMIN_A))
                 .isInstanceOf(EmptyDocumentException.class);
 
         verifyNoInteractions(documentChunkRepository);
@@ -139,7 +152,7 @@ class DocumentProcessingServiceTest {
         MockMultipartFile txt = new MockMultipartFile(
                 "file", "readme.txt", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> processingService.processDocument(txt, null))
+        assertThatThrownBy(() -> processingService.processDocument(txt, null, null, ADMIN_A))
                 .isInstanceOf(UnsupportedDocumentTypeException.class)
                 .hasMessageContaining("Only PDF and DOCX");
 
@@ -151,7 +164,7 @@ class DocumentProcessingServiceTest {
         MockMultipartFile spoofed = new MockMultipartFile(
                 "file", "fake.pdf", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> processingService.processDocument(spoofed, null))
+        assertThatThrownBy(() -> processingService.processDocument(spoofed, null, null, ADMIN_A))
                 .isInstanceOf(UnsupportedDocumentTypeException.class)
                 .hasMessageContaining("does not match");
 
@@ -159,20 +172,23 @@ class DocumentProcessingServiceTest {
     }
 
     @Test
-    void getChunksByDocumentId_returnsChunks_whenPresent() {
+    void getChunksByDocumentId_returnsChunks_whenAuthorizedInTenant() {
         UUID docId = UUID.randomUUID();
         DocumentChunk chunk = DocumentChunk.builder()
                 .id(UUID.randomUUID())
+                .tenantId(TENANT_A)
                 .documentId(docId)
+                .allowedRoles("ADMIN,EMPLOYEE")
                 .originalFileName("guide.pdf")
                 .pageNumber(2)
                 .chunkIndex(0)
                 .content("Chunk text")
                 .createdAt(Instant.now())
                 .build();
-        when(documentChunkRepository.findByDocumentIdOrderByChunkIndexAsc(docId)).thenReturn(List.of(chunk));
+        when(documentChunkRepository.findByTenantIdAndDocumentIdOrderByChunkIndexAsc(TENANT_A, docId))
+                .thenReturn(List.of(chunk));
 
-        List<DocumentChunkResponse> result = processingService.getChunksByDocumentId(docId);
+        List<DocumentChunkResponse> result = processingService.getChunksByDocumentId(docId, EMPLOYEE_A);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).pageNumber()).isEqualTo(2);
@@ -180,11 +196,33 @@ class DocumentProcessingServiceTest {
     }
 
     @Test
-    void getChunksByDocumentId_throwsNotFound_whenEmpty() {
+    void getChunksByDocumentId_throwsAccessDenied_whenEmployeeLacksRoleAccess() {
         UUID docId = UUID.randomUUID();
-        when(documentChunkRepository.findByDocumentIdOrderByChunkIndexAsc(docId)).thenReturn(List.of());
+        DocumentChunk chunk = DocumentChunk.builder()
+                .id(UUID.randomUUID())
+                .tenantId(TENANT_A)
+                .documentId(docId)
+                .allowedRoles("ADMIN")
+                .originalFileName("confidential.pdf")
+                .pageNumber(1)
+                .chunkIndex(0)
+                .content("Secret")
+                .createdAt(Instant.now())
+                .build();
+        when(documentChunkRepository.findByTenantIdAndDocumentIdOrderByChunkIndexAsc(TENANT_A, docId))
+                .thenReturn(List.of(chunk));
 
-        assertThatThrownBy(() -> processingService.getChunksByDocumentId(docId))
+        assertThatThrownBy(() -> processingService.getChunksByDocumentId(docId, EMPLOYEE_A))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void getChunksByDocumentId_throwsNotFound_whenMissingInTenant() {
+        UUID docId = UUID.randomUUID();
+        when(documentChunkRepository.findByTenantIdAndDocumentIdOrderByChunkIndexAsc(TENANT_A, docId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> processingService.getChunksByDocumentId(docId, ADMIN_A))
                 .isInstanceOf(DocumentChunksNotFoundException.class);
     }
 
@@ -196,21 +234,21 @@ class DocumentProcessingServiceTest {
 
         when(documentChunkRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
         doThrow(new VectorStorageException("Embedding API error", new RuntimeException()))
-                .when(vectorStoreService).indexChunks(eq(docId), anyList());
+                .when(vectorStoreService).indexChunks(eq(TENANT_A), eq(docId), anyList(), eq(Set.of("ADMIN", "EMPLOYEE", "SUPPORT_AGENT")));
 
-        assertThatThrownBy(() -> processingService.processDocument(file, docId))
+        assertThatThrownBy(() -> processingService.processDocument(file, docId, null, ADMIN_A))
                 .isInstanceOf(VectorStorageException.class);
     }
 
     @Test
-    void deleteChunksByDocumentId_deletes_whenExists() {
+    void deleteChunksByDocumentId_deletes_whenExistsInTenant() {
         UUID docId = UUID.randomUUID();
-        when(documentChunkRepository.existsByDocumentId(docId)).thenReturn(true);
+        when(documentChunkRepository.existsByTenantIdAndDocumentId(TENANT_A, docId)).thenReturn(true);
 
-        processingService.deleteChunksByDocumentId(docId);
+        processingService.deleteChunksByDocumentId(docId, ADMIN_A);
 
-        verify(vectorStoreService).deleteDocumentVectors(docId);
-        verify(documentChunkRepository).deleteByDocumentId(docId);
+        verify(vectorStoreService).deleteDocumentVectors(TENANT_A, docId);
+        verify(documentChunkRepository).deleteByTenantIdAndDocumentId(TENANT_A, docId);
     }
 
     private byte[] createSamplePdf(String text) throws IOException {

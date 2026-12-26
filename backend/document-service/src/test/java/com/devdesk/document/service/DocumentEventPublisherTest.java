@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -39,13 +40,18 @@ class DocumentEventPublisherTest {
     @Test
     void publishDocumentUploaded_sendsJsonEventKeyedByDocumentId() {
         UUID docId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(docId)
+                .tenantId(tenantId)
+                .uploadedBy(userId)
+                .allowedRoles(Set.of("ADMIN", "SUPPORT_AGENT"))
                 .originalFileName("policy.pdf")
                 .storedFileName(docId + ".pdf")
                 .contentType("application/pdf")
                 .fileSize(1024L)
-                .storageKey("documents/" + docId + ".pdf")
+                .storageKey("tenants/" + tenantId + "/documents/" + docId + ".pdf")
                 .uploadedAt(Instant.parse("2026-12-22T10:00:00Z"))
                 .build();
 
@@ -58,17 +64,22 @@ class DocumentEventPublisherTest {
         verify(kafkaTemplate).send(eq("devdesk.document.uploaded"), eq(docId.toString()), payloadCaptor.capture());
         assertThat(payloadCaptor.getValue())
                 .contains(docId.toString())
+                .contains("\"tenantId\":\"" + tenantId + "\"")
+                .contains("\"uploadedBy\":\"" + userId + "\"")
+                .contains("\"allowedRoles\"")
                 .contains("\"originalFileName\":\"policy.pdf\"")
                 .contains("\"bucket\":\"devdesk-documents\"")
-                .contains("\"storageKey\":\"documents/" + docId + ".pdf\"");
+                .contains("\"storageKey\":\"tenants/" + tenantId + "/documents/" + docId + ".pdf\"");
     }
 
     @Test
     void publishDocumentDeleted_sendsJsonEventKeyedByDocumentId() {
         UUID docId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(docId)
-                .storageKey("documents/" + docId + ".pdf")
+                .tenantId(tenantId)
+                .storageKey("tenants/" + tenantId + "/documents/" + docId + ".pdf")
                 .build();
 
         when(kafkaTemplate.send(eq("devdesk.document.deleted"), eq(docId.toString()), anyString()))
@@ -80,19 +91,24 @@ class DocumentEventPublisherTest {
         verify(kafkaTemplate).send(eq("devdesk.document.deleted"), eq(docId.toString()), payloadCaptor.capture());
         assertThat(payloadCaptor.getValue())
                 .contains(docId.toString())
-                .contains("\"storageKey\":\"documents/" + docId + ".pdf\"");
+                .contains("\"tenantId\":\"" + tenantId + "\"")
+                .contains("\"storageKey\":\"tenants/" + tenantId + "/documents/" + docId + ".pdf\"");
     }
 
     @Test
     void publishDocumentUploaded_doesNotThrow_whenKafkaTemplateThrows() {
         UUID docId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
         Document doc = Document.builder()
                 .id(docId)
+                .tenantId(tenantId)
+                .uploadedBy(UUID.randomUUID())
+                .allowedRoles(Set.of("ADMIN"))
                 .originalFileName("policy.pdf")
                 .storedFileName(docId + ".pdf")
                 .contentType("application/pdf")
                 .fileSize(128L)
-                .storageKey("documents/" + docId + ".pdf")
+                .storageKey("tenants/" + tenantId + "/documents/" + docId + ".pdf")
                 .uploadedAt(Instant.now())
                 .build();
 

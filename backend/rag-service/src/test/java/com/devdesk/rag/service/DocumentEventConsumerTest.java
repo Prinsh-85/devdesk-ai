@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.Mockito.verify;
@@ -32,54 +33,75 @@ class DocumentEventConsumerTest {
     }
 
     @Test
-    void onDocumentUploaded_downloadsFromSiloAndProcessesDocument() {
+    void onDocumentUploaded_downloadsFromSiloAndProcessesTenantDocument() {
+        UUID tenantId = UUID.randomUUID();
         UUID docId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String storageKey = "tenants/" + tenantId + "/documents/" + docId + ".pdf";
         byte[] pdfBytes = "%PDF-1.7 sample".getBytes(StandardCharsets.UTF_8);
         String payload = """
                 {
                   "documentId": "%s",
+                  "tenantId": "%s",
+                  "uploadedBy": "%s",
+                  "allowedRoles": ["ADMIN", "SUPPORT_AGENT"],
                   "originalFileName": "runbook.pdf",
                   "storedFileName": "%s.pdf",
                   "contentType": "application/pdf",
                   "fileSize": 15,
                   "bucket": "devdesk-documents",
-                  "storageKey": "documents/%s.pdf",
+                  "storageKey": "%s",
                   "uploadedAt": "2026-12-22T10:00:00Z"
                 }
-                """.formatted(docId, docId, docId);
+                """.formatted(docId, tenantId, userId, docId, storageKey);
 
-        when(documentStorageClient.downloadObject("devdesk-documents", "documents/" + docId + ".pdf"))
+        when(documentStorageClient.downloadObject("devdesk-documents", storageKey))
                 .thenReturn(pdfBytes);
-        when(documentProcessingService.processDocument(docId, "runbook.pdf", "application/pdf", pdfBytes))
+        when(documentProcessingService.processDocument(
+                tenantId, docId, "runbook.pdf", "application/pdf", pdfBytes, Set.of("ADMIN", "SUPPORT_AGENT")))
                 .thenReturn(new DocumentProcessingResponse(docId, "runbook.pdf", "pdf", 1, 1, 1000, 200, List.of()));
 
         consumer.onDocumentUploaded(payload);
 
-        verify(documentStorageClient).downloadObject("devdesk-documents", "documents/" + docId + ".pdf");
-        verify(documentProcessingService).processDocument(docId, "runbook.pdf", "application/pdf", pdfBytes);
+        verify(documentStorageClient).downloadObject("devdesk-documents", storageKey);
+        verify(documentProcessingService).processDocument(
+                tenantId, docId, "runbook.pdf", "application/pdf", pdfBytes, Set.of("ADMIN", "SUPPORT_AGENT"));
     }
 
     @Test
-    void onDocumentUploaded_ignoresMalformedPayload() {
+    void onDocumentUploaded_ignoresMalformedOrMismatchedTenantPrefixPayload() {
+        UUID tenantId = UUID.randomUUID();
+        UUID otherTenantId = UUID.randomUUID();
+        UUID docId = UUID.randomUUID();
+
         consumer.onDocumentUploaded("not-json");
         consumer.onDocumentUploaded("{\"originalFileName\":\"missing-id.pdf\"}");
+        consumer.onDocumentUploaded("""
+                {
+                  "documentId": "%s",
+                  "tenantId": "%s",
+                  "storageKey": "tenants/%s/documents/%s.pdf"
+                }
+                """.formatted(docId, tenantId, otherTenantId, docId));
 
         verifyNoInteractions(documentStorageClient, documentProcessingService);
     }
 
     @Test
-    void onDocumentDeleted_triggersIdempotentCleanup() {
+    void onDocumentDeleted_triggersTenantScopedIdempotentCleanup() {
+        UUID tenantId = UUID.randomUUID();
         UUID docId = UUID.randomUUID();
         String payload = """
                 {
                   "documentId": "%s",
-                  "storageKey": "documents/%s.pdf",
+                  "tenantId": "%s",
+                  "storageKey": "tenants/%s/documents/%s.pdf",
                   "deletedAt": "2026-12-22T10:05:00Z"
                 }
-                """.formatted(docId, docId);
+                """.formatted(docId, tenantId, tenantId, docId);
 
         consumer.onDocumentDeleted(payload);
 
-        verify(documentProcessingService).deleteDocumentDataIfPresent(docId);
+        verify(documentProcessingService).deleteDocumentDataIfPresent(tenantId, docId);
     }
 }

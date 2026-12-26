@@ -41,27 +41,17 @@ import java.util.Set;
 public class GatewaySecurityConfig {
 
     private final GatewaySecurityProperties properties;
-    private final SpoofedHeaderSanitizingFilter headerSanitizingFilter;
-    private final TokenVersionGatewayFilter tokenVersionGatewayFilter;
 
-    public GatewaySecurityConfig(
-            GatewaySecurityProperties properties,
-            SpoofedHeaderSanitizingFilter headerSanitizingFilter,
-            TokenVersionGatewayFilter tokenVersionGatewayFilter) {
+    public GatewaySecurityConfig(GatewaySecurityProperties properties) {
         this.properties = properties;
-        this.headerSanitizingFilter = headerSanitizingFilter;
-        this.tokenVersionGatewayFilter = tokenVersionGatewayFilter;
-    }
-
-    @Bean
-    public WebClient.Builder webClientBuilder() {
-        return WebClient.builder();
     }
 
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(
             ServerHttpSecurity http,
-            ReactiveJwtDecoder jwtDecoder) {
+            ReactiveJwtDecoder jwtDecoder,
+            SpoofedHeaderSanitizingFilter headerSanitizingFilter,
+            TokenVersionGatewayFilter tokenVersionGatewayFilter) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .addFilterBefore(headerSanitizingFilter, SecurityWebFiltersOrder.AUTHENTICATION)

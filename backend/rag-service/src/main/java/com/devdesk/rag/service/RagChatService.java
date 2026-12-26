@@ -18,6 +18,7 @@ import com.devdesk.rag.exception.ChatSessionNotFoundException;
 import com.devdesk.rag.exception.InvalidChatRequestException;
 import com.devdesk.rag.repository.ChatMessageRepository;
 import com.devdesk.rag.repository.ChatSessionRepository;
+import com.devdesk.rag.security.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -27,6 +28,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -64,10 +66,11 @@ public class RagChatService {
     private final RagChatProperties chatProperties;
 
     /**
-     * Answers a user question using retrieved pgvector context and persists the conversation turn.
+     * Answers a user question using tenant- and role-filtered pgvector context and persists the turn.
      */
     @Transactional
-    public ChatAnswerResponse ask(ChatRequest request) {
+    public ChatAnswerResponse ask(ChatRequest request, TenantContext context) {
+        requireUserContext(context);
         if (request == null || !StringUtils.hasText(request.question())) {
             throw new InvalidChatRequestException("Question must not be blank");
         }
@@ -77,18 +80,21 @@ public class RagChatService {
         List<ChatMessage> priorMessages;
 
         if (request.sessionId() != null) {
-            session = chatSessionRepository.findById(request.sessionId())
+            session = chatSessionRepository
+                    .findByIdAndTenantIdAndUserId(request.sessionId(), context.tenantId(), context.userId())
                     .orElseThrow(() -> new ChatSessionNotFoundException(request.sessionId()));
             priorMessages = chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(session.getId());
         } else {
             session = chatSessionRepository.save(ChatSession.builder()
+                    .tenantId(context.tenantId())
+                    .userId(context.userId())
                     .title(buildSessionTitle(question))
                     .build());
             priorMessages = List.of();
         }
 
         List<SimilarChunkResponse> retrievedChunks =
-                vectorStoreService.similaritySearch(question, request.topK(), request.documentId());
+                vectorStoreService.similaritySearch(context, question, request.topK(), request.documentId());
 
         String answer;
         String modelName = null;
@@ -140,11 +146,14 @@ public class RagChatService {
     }
 
     /**
-     * Lists persisted chat sessions sorted from most recently updated to oldest.
+     * Lists persisted chat sessions owned by the caller within their tenant.
      */
     @Transactional(readOnly = true)
-    public List<ChatSessionSummaryResponse> getSessions() {
-        return chatSessionRepository.findAllByOrderByUpdatedAtDesc().stream()
+    public List<ChatSessionSummaryResponse> getSessions(TenantContext context) {
+        requireUserContext(context);
+        return chatSessionRepository
+                .findAllByTenantIdAndUserIdOrderByUpdatedAtDesc(context.tenantId(), context.userId())
+                .stream()
                 .map(session -> new ChatSessionSummaryResponse(
                         session.getId(),
                         session.getTitle(),
@@ -154,11 +163,13 @@ public class RagChatService {
     }
 
     /**
-     * Retrieves a single chat session along with its ordered conversation history and citations.
+     * Retrieves a single chat session owned by the caller along with its conversation history.
      */
     @Transactional(readOnly = true)
-    public ChatSessionDetailResponse getSession(UUID sessionId) {
-        ChatSession session = chatSessionRepository.findById(sessionId)
+    public ChatSessionDetailResponse getSession(UUID sessionId, TenantContext context) {
+        requireUserContext(context);
+        ChatSession session = chatSessionRepository
+                .findByIdAndTenantIdAndUserId(sessionId, context.tenantId(), context.userId())
                 .orElseThrow(() -> new ChatSessionNotFoundException(sessionId));
 
         List<ChatMessageResponse> messages = chatMessageRepository
@@ -176,26 +187,30 @@ public class RagChatService {
     }
 
     /**
-     * Deletes a chat session and all its persisted messages and citations.
+     * Deletes a chat session owned by the caller and all its persisted messages and citations.
      */
     @Transactional
-    public void deleteSession(UUID sessionId) {
-        ChatSession session = chatSessionRepository.findById(sessionId)
+    public void deleteSession(UUID sessionId, TenantContext context) {
+        requireUserContext(context);
+        ChatSession session = chatSessionRepository
+                .findByIdAndTenantIdAndUserId(sessionId, context.tenantId(), context.userId())
                 .orElseThrow(() -> new ChatSessionNotFoundException(sessionId));
         chatSessionRepository.delete(session);
-        log.info("Deleted chat sessionId='{}'", sessionId);
+        log.info("Deleted chat sessionId='{}' for tenantId='{}'", sessionId, context.tenantId());
     }
 
     /**
-     * Records user feedback rating (1 = helpful, -1 = not helpful) on an assistant message.
+     * Records user feedback rating (1 = helpful, -1 = not helpful) on an assistant message owned by the caller.
      */
     @Transactional
-    public ChatMessageResponse submitFeedback(UUID messageId, Integer feedback) {
+    public ChatMessageResponse submitFeedback(UUID messageId, Integer feedback, TenantContext context) {
+        requireUserContext(context);
         if (feedback == null || (feedback != 1 && feedback != -1)) {
             throw new InvalidChatRequestException("Feedback must be 1 (helpful) or -1 (not helpful)");
         }
 
-        ChatMessage message = chatMessageRepository.findById(messageId)
+        ChatMessage message = chatMessageRepository
+                .findByIdAndSessionTenantIdAndSessionUserId(messageId, context.tenantId(), context.userId())
                 .orElseThrow(() -> new ChatMessageNotFoundException(messageId));
 
         if (message.getRole() != ChatRole.ASSISTANT) {
@@ -205,6 +220,12 @@ public class RagChatService {
         message.setFeedback(feedback);
         ChatMessage saved = chatMessageRepository.save(message);
         return toMessageResponse(saved);
+    }
+
+    private void requireUserContext(TenantContext context) {
+        if (context == null || context.tenantId() == null || context.userId() == null) {
+            throw new AccessDeniedException("Authenticated tenant user context is required");
+        }
     }
 
     private ChatResponse invokeChatModel(List<Message> promptMessages, UUID sessionId) {

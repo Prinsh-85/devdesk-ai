@@ -22,10 +22,12 @@ public record DocumentChunkResponse(
 
     public static DocumentChunkResponse from(DocumentChunk chunk) {
         Map<String, Object> metadata = Map.of(
+                "tenantId", chunk.getTenantId(),
                 "documentId", chunk.getDocumentId(),
                 "originalFileName", chunk.getOriginalFileName(),
                 "pageNumber", chunk.getPageNumber(),
-                "chunkIndex", chunk.getChunkIndex()
+                "chunkIndex", chunk.getChunkIndex(),
+                "allowedRoles", chunk.getAllowedRoleSet()
         );
         return new DocumentChunkResponse(
                 chunk.getId(),

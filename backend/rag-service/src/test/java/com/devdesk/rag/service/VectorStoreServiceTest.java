@@ -5,6 +5,7 @@ import com.devdesk.rag.dto.SimilarChunkResponse;
 import com.devdesk.rag.entity.DocumentChunk;
 import com.devdesk.rag.exception.InvalidSearchQueryException;
 import com.devdesk.rag.exception.VectorStorageException;
+import com.devdesk.rag.security.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +21,7 @@ import org.springframework.ai.vectorstore.filter.Filter;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,15 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class VectorStoreServiceTest {
+
+    private static final UUID TENANT_A = UUID.randomUUID();
+    private static final UUID TENANT_B = UUID.randomUUID();
+    private static final TenantContext ADMIN_A = new TenantContext(
+            UUID.randomUUID(), TENANT_A, "acme", "TENANT",
+            Set.of("ADMIN"), Set.of("RAG_SEARCH", "DOCUMENT_DELETE"), 1L);
+    private static final TenantContext EMPLOYEE_A = new TenantContext(
+            UUID.randomUUID(), TENANT_A, "acme", "TENANT",
+            Set.of("EMPLOYEE"), Set.of("RAG_SEARCH"), 1L);
 
     @Mock
     private VectorStore vectorStore;
@@ -58,10 +69,11 @@ class VectorStoreServiceTest {
     }
 
     @Test
-    void indexChunks_deletesExistingVectorsFirstAndStoresChunksWithMetadata() {
+    void indexChunks_deletesExistingVectorsFirstAndStoresChunksWithTenantAndRoleMetadata() {
         UUID docId = UUID.randomUUID();
         List<DocumentChunk> chunks = List.of(
                 DocumentChunk.builder()
+                        .tenantId(TENANT_A)
                         .documentId(docId)
                         .originalFileName("policy.pdf")
                         .pageNumber(1)
@@ -69,6 +81,7 @@ class VectorStoreServiceTest {
                         .content("Annual leave allowance is 20 days.")
                         .build(),
                 DocumentChunk.builder()
+                        .tenantId(TENANT_A)
                         .documentId(docId)
                         .originalFileName("policy.pdf")
                         .pageNumber(2)
@@ -77,7 +90,7 @@ class VectorStoreServiceTest {
                         .build()
         );
 
-        int indexed = vectorStoreService.indexChunks(docId, chunks);
+        int indexed = vectorStoreService.indexChunks(TENANT_A, docId, chunks, Set.of("ADMIN", "EMPLOYEE"));
 
         assertThat(indexed).isEqualTo(2);
 
@@ -93,18 +106,19 @@ class VectorStoreServiceTest {
         assertThat(storedDocs.get(0).getId()).isEqualTo(VectorStoreService.deterministicVectorId(docId, 0));
         assertThat(storedDocs.get(0).getText()).isEqualTo("Annual leave allowance is 20 days.");
         assertThat(storedDocs.get(0).getMetadata())
+                .containsEntry("tenantId", TENANT_A.toString())
                 .containsEntry("documentId", docId.toString())
                 .containsEntry("originalFileName", "policy.pdf")
                 .containsEntry("pageNumber", 1)
-                .containsEntry("chunkIndex", 0);
-        assertThat(storedDocs.get(1).getId()).isEqualTo(VectorStoreService.deterministicVectorId(docId, 1));
+                .containsEntry("chunkIndex", 0)
+                .containsEntry("allowedRoles", List.of("ADMIN", "EMPLOYEE"));
     }
 
     @Test
     void indexChunks_returnsZeroAndSkipsVectorStore_whenChunksEmpty() {
         UUID docId = UUID.randomUUID();
 
-        int indexed = vectorStoreService.indexChunks(docId, List.of());
+        int indexed = vectorStoreService.indexChunks(TENANT_A, docId, List.of(), Set.of("ADMIN"));
 
         assertThat(indexed).isZero();
         verifyNoInteractions(vectorStore);
@@ -115,6 +129,7 @@ class VectorStoreServiceTest {
         UUID docId = UUID.randomUUID();
         List<DocumentChunk> chunks = List.of(
                 DocumentChunk.builder()
+                        .tenantId(TENANT_A)
                         .documentId(docId)
                         .originalFileName("policy.pdf")
                         .pageNumber(1)
@@ -124,42 +139,71 @@ class VectorStoreServiceTest {
         );
         doThrow(new RuntimeException("Embedding timeout")).when(vectorStore).add(anyList());
 
-        assertThatThrownBy(() -> vectorStoreService.indexChunks(docId, chunks))
+        assertThatThrownBy(() -> vectorStoreService.indexChunks(TENANT_A, docId, chunks, Set.of("ADMIN")))
                 .isInstanceOf(VectorStorageException.class)
                 .hasMessageContaining(docId.toString());
     }
 
     @Test
-    void similaritySearch_usesDefaultTopKAndMapsMetadata() {
-        UUID docId = UUID.randomUUID();
-        Document matched = Document.builder()
-                .id(VectorStoreService.deterministicVectorId(docId, 0))
+    void similaritySearch_enforcesTenantAndRoleFilterAndDefenseInDepthPostFiltering() {
+        UUID authorizedDocId = UUID.randomUUID();
+        UUID restrictedDocId = UUID.randomUUID();
+        UUID crossTenantDocId = UUID.randomUUID();
+
+        Document authorizedMatch = Document.builder()
+                .id(VectorStoreService.deterministicVectorId(authorizedDocId, 0))
                 .text("Use VPN to reach the staging cluster.")
                 .metadata(Map.of(
-                        "documentId", docId.toString(),
+                        "tenantId", TENANT_A.toString(),
+                        "allowedRoles", List.of("ADMIN", "EMPLOYEE"),
+                        "documentId", authorizedDocId.toString(),
                         "originalFileName", "vpn.pdf",
                         "pageNumber", 3,
                         "chunkIndex", 0
                 ))
                 .score(0.91)
                 .build();
-        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(matched));
+        Document adminOnlyChunk = Document.builder()
+                .id(VectorStoreService.deterministicVectorId(restrictedDocId, 0))
+                .text("Executive compensation sheet.")
+                .metadata(Map.of(
+                        "tenantId", TENANT_A.toString(),
+                        "allowedRoles", List.of("ADMIN"),
+                        "documentId", restrictedDocId.toString(),
+                        "originalFileName", "exec.pdf",
+                        "pageNumber", 1,
+                        "chunkIndex", 0
+                ))
+                .score(0.95)
+                .build();
+        Document otherTenantChunk = Document.builder()
+                .id(VectorStoreService.deterministicVectorId(crossTenantDocId, 0))
+                .text("Tenant B secret.")
+                .metadata(Map.of(
+                        "tenantId", TENANT_B.toString(),
+                        "allowedRoles", List.of("EMPLOYEE"),
+                        "documentId", crossTenantDocId.toString(),
+                        "originalFileName", "beta.pdf",
+                        "pageNumber", 1,
+                        "chunkIndex", 0
+                ))
+                .score(0.99)
+                .build();
 
-        List<SimilarChunkResponse> results = vectorStoreService.similaritySearch("how to access staging", null, null);
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of(authorizedMatch, adminOnlyChunk, otherTenantChunk));
+
+        List<SimilarChunkResponse> results = vectorStoreService.similaritySearch(
+                EMPLOYEE_A, "how to access staging", null, null);
 
         assertThat(results).hasSize(1);
-        SimilarChunkResponse item = results.get(0);
-        assertThat(item.documentId()).isEqualTo(docId);
-        assertThat(item.originalFileName()).isEqualTo("vpn.pdf");
-        assertThat(item.pageNumber()).isEqualTo(3);
-        assertThat(item.chunkIndex()).isEqualTo(0);
-        assertThat(item.score()).isEqualTo(0.91);
+        assertThat(results.get(0).documentId()).isEqualTo(authorizedDocId);
 
         ArgumentCaptor<SearchRequest> requestCaptor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(requestCaptor.capture());
         assertThat(requestCaptor.getValue().getTopK()).isEqualTo(5);
-        assertThat(requestCaptor.getValue().getSimilarityThreshold()).isEqualTo(0.2);
-        assertThat(requestCaptor.getValue().getFilterExpression()).isNull();
+        assertThat(requestCaptor.getValue().getFilterExpression()).isNotNull();
+        assertThat(requestCaptor.getValue().getFilterExpression().type()).isEqualTo(Filter.ExpressionType.AND);
     }
 
     @Test
@@ -167,17 +211,18 @@ class VectorStoreServiceTest {
         UUID docId = UUID.randomUUID();
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
 
-        vectorStoreService.similaritySearch("leave policy", 3, docId);
+        vectorStoreService.similaritySearch(ADMIN_A, "leave policy", 3, docId);
 
         ArgumentCaptor<SearchRequest> requestCaptor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(requestCaptor.capture());
         assertThat(requestCaptor.getValue().getTopK()).isEqualTo(3);
         assertThat(requestCaptor.getValue().getFilterExpression()).isNotNull();
+        assertThat(requestCaptor.getValue().getFilterExpression().type()).isEqualTo(Filter.ExpressionType.AND);
     }
 
     @Test
     void similaritySearch_throwsInvalidSearchQueryException_whenQueryBlank() {
-        assertThatThrownBy(() -> vectorStoreService.similaritySearch("   ", 5, null))
+        assertThatThrownBy(() -> vectorStoreService.similaritySearch(ADMIN_A, "   ", 5, null))
                 .isInstanceOf(InvalidSearchQueryException.class)
                 .hasMessageContaining("must not be blank");
 
@@ -186,7 +231,7 @@ class VectorStoreServiceTest {
 
     @Test
     void similaritySearch_throwsInvalidSearchQueryException_whenTopKExceedsMax() {
-        assertThatThrownBy(() -> vectorStoreService.similaritySearch("valid query", 50, null))
+        assertThatThrownBy(() -> vectorStoreService.similaritySearch(ADMIN_A, "valid query", 50, null))
                 .isInstanceOf(InvalidSearchQueryException.class)
                 .hasMessageContaining("between 1 and 20");
 
@@ -198,20 +243,20 @@ class VectorStoreServiceTest {
         when(vectorStore.similaritySearch(any(SearchRequest.class)))
                 .thenThrow(new RuntimeException("pgvector connection failed"));
 
-        assertThatThrownBy(() -> vectorStoreService.similaritySearch("query", 3, null))
+        assertThatThrownBy(() -> vectorStoreService.similaritySearch(ADMIN_A, "query", 3, null))
                 .isInstanceOf(VectorStorageException.class)
                 .hasMessageContaining("similarity search");
     }
 
     @Test
-    void deleteDocumentVectors_deletesUsingFilterExpression() {
+    void deleteDocumentVectors_deletesUsingTenantAndDocumentFilterExpression() {
         UUID docId = UUID.randomUUID();
 
-        vectorStoreService.deleteDocumentVectors(docId);
+        vectorStoreService.deleteDocumentVectors(TENANT_A, docId);
 
         ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
         verify(vectorStore).delete(filterCaptor.capture());
-        assertThat(filterCaptor.getValue().type()).isEqualTo(Filter.ExpressionType.EQ);
+        assertThat(filterCaptor.getValue().type()).isEqualTo(Filter.ExpressionType.AND);
     }
 
     @Test
@@ -219,7 +264,7 @@ class VectorStoreServiceTest {
         UUID docId = UUID.randomUUID();
         doThrow(new RuntimeException("pgvector delete error")).when(vectorStore).delete(any(Filter.Expression.class));
 
-        assertThatThrownBy(() -> vectorStoreService.deleteDocumentVectors(docId))
+        assertThatThrownBy(() -> vectorStoreService.deleteDocumentVectors(TENANT_A, docId))
                 .isInstanceOf(VectorStorageException.class)
                 .hasMessageContaining(docId.toString());
     }

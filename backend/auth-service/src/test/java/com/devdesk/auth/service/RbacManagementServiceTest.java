@@ -202,4 +202,21 @@ class RbacManagementServiceTest {
         assertThat(updated.tokenVersion()).isEqualTo(2L);
         verify(refreshTokenService).revokeAllForUser(userId);
     }
+
+    @Test
+    void activateRole_reactivatesInactiveRoleAndBumpsTokenVersion() {
+        UUID tenantId = UUID.randomUUID();
+        UUID roleId = UUID.randomUUID();
+        Role inactiveRole = Role.builder()
+                .id(roleId).tenantId(tenantId).name("EMPLOYEE").scope(RoleScope.TENANT).active(false).build();
+
+        when(roleRepository.findByIdAndTenantId(roleId, tenantId)).thenReturn(Optional.of(inactiveRole));
+        when(roleRepository.save(any(Role.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.incrementTokenVersionForRole(eq(tenantId), eq(roleId), any(Instant.class))).thenReturn(1);
+
+        RoleResponse activated = rbacService.activateRole(tenantId, roleId);
+
+        assertThat(activated.active()).isTrue();
+        verify(userRepository).incrementTokenVersionForRole(eq(tenantId), eq(roleId), any(Instant.class));
+    }
 }

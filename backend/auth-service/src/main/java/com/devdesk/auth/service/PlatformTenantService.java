@@ -31,6 +31,7 @@ public class PlatformTenantService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuthService authService;
     private final AuthMapper authMapper;
+    private final TokenStateCacheService tokenStateCacheService;
 
     @Transactional(readOnly = true)
     public List<TenantResponse> listTenants() {
@@ -65,6 +66,7 @@ public class PlatformTenantService {
             refreshTokenRepository.revokeAllActiveByTenantId(tenantId, now);
             log.info("Revoked all active tokens for tenantId='{}' due to status={}", tenantId, status);
         }
+        tokenStateCacheService.evictUsers(userRepository.findUserIdsByTenantId(tenantId));
 
         return authMapper.toTenantResponse(saved);
     }

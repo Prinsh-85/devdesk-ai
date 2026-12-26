@@ -66,7 +66,302 @@ services:
     volumes:
       - minio_data:/data
 
+  redis:
+    image: redis:7-alpine
+    container_name: devdesk-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  discovery-server:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: discovery-server
+    container_name: devdesk-discovery-server
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8761/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: auth-service
+    container_name: devdesk-auth-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      discovery-server:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: auth-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:-}
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      BOOTSTRAP_SUPER_ADMIN_EMAIL: ${BOOTSTRAP_SUPER_ADMIN_EMAIL:-}
+      BOOTSTRAP_SUPER_ADMIN_PASSWORD: ${BOOTSTRAP_SUPER_ADMIN_PASSWORD:-}
+      BOOTSTRAP_DEMO_ADMIN_EMAIL: ${BOOTSTRAP_DEMO_ADMIN_EMAIL:-}
+      BOOTSTRAP_DEMO_ADMIN_PASSWORD: ${BOOTSTRAP_DEMO_ADMIN_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8081/api/auth/.well-known/jwks.json || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  document-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: document-service
+    container_name: devdesk-document-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      minio:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: document-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  rag-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: rag-service
+    container_name: devdesk-rag-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      minio:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: rag-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  ticket-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: ticket-service
+    container_name: devdesk-ticket-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: ticket-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  analytics-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: analytics-service
+    container_name: devdesk-analytics-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8085:8085"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: analytics-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  notification-service:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: notification-service
+    container_name: devdesk-notification-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: notification-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  api-gateway:
+    profiles: ["app"]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api-gateway
+    container_name: devdesk-api-gateway
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: api-gateway
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/.well-known/jwks.json
+      AUTH_TOKEN_STATE_URI: http://auth-service:8081/api/auth/internal/token-state
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: devdesk-frontend
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_started
+    ports:
+      - "3000:80"
+
 volumes:
   postgres_data:
   kafka_data:
   minio_data:
+  redis_data:

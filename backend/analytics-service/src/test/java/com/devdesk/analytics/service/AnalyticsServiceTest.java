@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,6 +38,9 @@ class AnalyticsServiceTest {
 
     @Mock
     private DocumentMetricRepository documentMetricRepository;
+
+    @Mock
+    private AnalyticsCacheService analyticsCacheService;
 
     @InjectMocks
     private AnalyticsService analyticsService;
@@ -76,6 +81,21 @@ class AnalyticsServiceTest {
         assertThat(overview.ticketsByPriority()).containsEntry("HIGH", 1L).containsEntry("MEDIUM", 1L);
         assertThat(overview.activeDocuments()).isEqualTo(1);
         assertThat(overview.totalDocumentStorageBytes()).isEqualTo(2048L);
+        verify(analyticsCacheService).putOverview(TENANT_A, overview);
+    }
+
+    @Test
+    void getOverview_returnsCachedResponseWithoutQueryingDatabase() {
+        AnalyticsOverviewResponse cached = new AnalyticsOverviewResponse(
+                TENANT_A, 5, 2, 1, 2, 0, 1, 1.5,
+                Map.of("OPEN", 2L), Map.of("HIGH", 3L), Map.of("ACCESS", 5L),
+                4, 1024L, Instant.now());
+        when(analyticsCacheService.getOverview(TENANT_A)).thenReturn(Optional.of(cached));
+
+        AnalyticsOverviewResponse overview = analyticsService.getOverview(ADMIN_A);
+
+        assertThat(overview).isSameAs(cached);
+        verifyNoInteractions(ticketMetricRepository, documentMetricRepository);
     }
 
     @Test
@@ -87,5 +107,6 @@ class AnalyticsServiceTest {
                 ticketId, TENANT_A, "TKT-1", "VPN", "HIGH", "NETWORK", "OPEN", UUID.randomUUID(), Instant.now()));
 
         verify(ticketMetricRepository).save(any(TicketMetricRecord.class));
+        verify(analyticsCacheService).evictTenant(TENANT_A);
     }
 }

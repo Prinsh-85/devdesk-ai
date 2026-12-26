@@ -2,6 +2,21 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { AuthTokenResponse, ErrorResponse } from '../types/api';
 
 export const SESSION_STORAGE_KEY = 'devdesk.auth.session';
+export const AUTH_EXPIRED_NOTICE_KEY = 'devdesk.auth.expiredNotice';
+export const SESSION_EXPIRED_MESSAGE =
+  'Your session expired or your permissions were updated by an administrator. Please sign in again.';
+
+export function setAuthExpiredNotice(message = SESSION_EXPIRED_MESSAGE): void {
+  sessionStorage.setItem(AUTH_EXPIRED_NOTICE_KEY, message);
+}
+
+export function consumeAuthExpiredNotice(): string | null {
+  const msg = sessionStorage.getItem(AUTH_EXPIRED_NOTICE_KEY);
+  if (msg) {
+    sessionStorage.removeItem(AUTH_EXPIRED_NOTICE_KEY);
+  }
+  return msg;
+}
 
 export interface StoredSession {
   accessToken: string;
@@ -67,6 +82,7 @@ apiClient.interceptors.response.use(
       originalRequest._retry = true;
       const current = getStoredSession();
       if (!current?.refreshToken) {
+        setAuthExpiredNotice();
         setStoredSession(null);
         onSessionExpiredCallback?.();
         return Promise.reject(error);
@@ -87,6 +103,7 @@ apiClient.interceptors.response.use(
             return nextSession;
           })
           .catch(() => {
+            setAuthExpiredNotice();
             setStoredSession(null);
             onSessionExpiredCallback?.();
             return null;
@@ -101,6 +118,7 @@ apiClient.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${refreshed.accessToken}`;
         return apiClient(originalRequest).catch((retryError) => {
           if (axios.isAxiosError(retryError) && retryError.response?.status === 401) {
+            setAuthExpiredNotice();
             setStoredSession(null);
             onSessionExpiredCallback?.();
           }

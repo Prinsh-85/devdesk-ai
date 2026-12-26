@@ -48,6 +48,7 @@ public class AuthService {
     private final JwtTokenService jwtTokenService;
     private final RefreshTokenService refreshTokenService;
     private final AuthMapper authMapper;
+    private final TokenStateCacheService tokenStateCacheService;
 
     /**
      * Onboards a new company tenant, provisions its default roles, and creates its initial ADMIN user.
@@ -202,6 +203,7 @@ public class AuthService {
         user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.save(user);
         refreshTokenService.revokeAllForUser(user.getId());
+        tokenStateCacheService.evictUser(user.getId());
         log.info("Revoked all sessions and bumped tokenVersion for userId='{}'", user.getId());
     }
 

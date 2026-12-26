@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, KeyRound, UserPlus } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { extractApiError } from '../lib/apiClient';
+import { consumeAuthExpiredNotice, extractApiError } from '../lib/apiClient';
 
 type AuthTab = 'login' | 'tenant' | 'employee';
 
 export const LoginPage: React.FC = () => {
   const [tab, setTab] = useState<AuthTab>('login');
+  const [notice, setNotice] = useState<string | null>(() => consumeAuthExpiredNotice());
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -28,6 +29,7 @@ export const LoginPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setNotice(null);
     setError(null);
     setSubmitting(true);
     try {
@@ -99,6 +101,12 @@ export const LoginPage: React.FC = () => {
             <UserPlus className="h-3.5 w-3.5" /> Join Team
           </button>
         </div>
+
+        {notice && (
+          <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3.5 py-2.5 text-xs text-amber-200">
+            {notice}
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">

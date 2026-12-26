@@ -5,6 +5,7 @@ import com.devdesk.notification.event.TicketAssignedEvent;
 import com.devdesk.notification.event.TicketCommentedEvent;
 import com.devdesk.notification.event.TicketCreatedEvent;
 import com.devdesk.notification.event.TicketStatusChangedEvent;
+import com.devdesk.notification.event.UserRolesUpdatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -147,6 +148,32 @@ public class NotificationEventConsumer {
                     "ticket-comment:" + event.commentId() + ":" + event.assignedTo()
             );
         }
+    }
+
+    @KafkaListener(
+            topics = "${devdesk.kafka.topics.user-roles-updated:devdesk.user.roles-updated}",
+            groupId = "${spring.kafka.consumer.group-id:notification-service-group}",
+            autoStartup = "${spring.kafka.listener.auto-startup:true}"
+    )
+    public void onUserRolesUpdated(String payload) {
+        UserRolesUpdatedEvent event = parseEvent(payload, UserRolesUpdatedEvent.class, "user-roles-updated");
+        if (event == null || event.tenantId() == null || event.userId() == null) {
+            log.warn("Ignoring invalid or tenant-less user-roles-updated event");
+            return;
+        }
+        String roleSummary = (event.roles() != null && !event.roles().isEmpty())
+                ? String.join(", ", event.roles())
+                : "updated";
+        notificationService.recordNotificationIfAbsent(
+                event.tenantId(),
+                event.userId(),
+                NotificationType.ROLE_UPDATED,
+                "Access roles updated",
+                "Your workspace access roles were updated to: " + roleSummary + ".",
+                event.userId(),
+                "USER",
+                "user-roles-updated:" + event.userId() + ":" + event.tokenVersion()
+        );
     }
 
     private <T> T parseEvent(String payload, Class<T> eventType, String label) {

@@ -5,15 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { authApi, notificationApi } from '../api/devdeskApi';
 import { AuthProvider } from '../auth/AuthContext';
-import { SESSION_STORAGE_KEY } from '../lib/apiClient';
+import { AUTH_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE, SESSION_STORAGE_KEY } from '../lib/apiClient';
 
 describe('DevDesk AI Frontend Auth & RBAC Navigation', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it('redirects unauthenticated users to login portal and switches auth tabs', async () => {
+  it('redirects unauthenticated users to login portal, shows session notice when present, and switches auth tabs', async () => {
+    sessionStorage.setItem(AUTH_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE);
     const queryClient = new QueryClient();
     render(
       <QueryClientProvider client={queryClient}>
@@ -26,6 +28,7 @@ describe('DevDesk AI Frontend Auth & RBAC Navigation', () => {
     );
 
     expect(await screen.findByText('DevDesk AI')).toBeInTheDocument();
+    expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeInTheDocument();
     expect(screen.getByPlaceholderText('you@company.com')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /New Company/i }));

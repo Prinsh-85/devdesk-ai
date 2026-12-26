@@ -189,7 +189,7 @@ export interface NotificationResponse {
   id: string;
   tenantId: string;
   recipientUserId: string;
-  type: 'TICKET_CREATED' | 'TICKET_ASSIGNED' | 'TICKET_STATUS_CHANGED' | 'TICKET_COMMENTED';
+  type: 'TICKET_CREATED' | 'TICKET_ASSIGNED' | 'TICKET_STATUS_CHANGED' | 'TICKET_COMMENTED' | 'ROLE_UPDATED';
   title: string;
   message: string;
   referenceId: string | null;

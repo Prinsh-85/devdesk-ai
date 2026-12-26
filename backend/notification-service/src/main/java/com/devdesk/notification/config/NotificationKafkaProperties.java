@@ -13,4 +13,5 @@ public class NotificationKafkaProperties {
     private String ticketAssigned = "devdesk.ticket.assigned";
     private String ticketStatusChanged = "devdesk.ticket.status-changed";
     private String ticketCommented = "devdesk.ticket.commented";
+    private String userRolesUpdated = "devdesk.user.roles-updated";
 }

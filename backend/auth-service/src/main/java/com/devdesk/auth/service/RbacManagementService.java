@@ -45,6 +45,8 @@ public class RbacManagementService {
     private final TenantRepository tenantRepository;
     private final RefreshTokenService refreshTokenService;
     private final AuthMapper authMapper;
+    private final AuthEventPublisher authEventPublisher;
+    private final TokenStateCacheService tokenStateCacheService;
 
     @Transactional(readOnly = true)
     public List<PermissionResponse> listTenantPermissions() {
@@ -121,6 +123,7 @@ public class RbacManagementService {
 
         // Invalidate existing access tokens for users holding this role so updated permissions apply immediately.
         int updatedUsers = userRepository.incrementTokenVersionForRole(tenantId, roleId, Instant.now());
+        tokenStateCacheService.evictUsers(userRepository.findUserIdsByTenantIdAndRoleId(tenantId, roleId));
         log.info("Updated roleId='{}' in tenantId='{}'; invalidated tokens for {} users",
                 roleId, tenantId, updatedUsers);
 
@@ -149,6 +152,7 @@ public class RbacManagementService {
         role.setActive(false);
         Role saved = roleRepository.save(role);
         int updatedUsers = userRepository.incrementTokenVersionForRole(tenantId, roleId, Instant.now());
+        tokenStateCacheService.evictUsers(userRepository.findUserIdsByTenantIdAndRoleId(tenantId, roleId));
         log.info("Deactivated roleId='{}' in tenantId='{}'; invalidated tokens for {} users",
                 roleId, tenantId, updatedUsers);
         return authMapper.toRoleResponse(saved);
@@ -166,6 +170,7 @@ public class RbacManagementService {
         role.setActive(true);
         Role saved = roleRepository.save(role);
         int updatedUsers = userRepository.incrementTokenVersionForRole(tenantId, roleId, Instant.now());
+        tokenStateCacheService.evictUsers(userRepository.findUserIdsByTenantIdAndRoleId(tenantId, roleId));
         log.info("Activated roleId='{}' in tenantId='{}'; invalidated tokens for {} users",
                 roleId, tenantId, updatedUsers);
         return authMapper.toRoleResponse(saved);
@@ -221,6 +226,13 @@ public class RbacManagementService {
         user.setTokenVersion(user.getTokenVersion() + 1);
         User saved = userRepository.save(user);
         refreshTokenService.revokeAllForUser(saved.getId());
+        tokenStateCacheService.evictUser(saved.getId());
+
+        List<String> assignedRoleNames = requestedRoles.stream()
+                .map(Role::getName)
+                .sorted()
+                .toList();
+        authEventPublisher.publishUserRolesUpdated(saved, assignedRoleNames);
 
         log.info("Updated roles for userId='{}' in tenantId='{}'; bumped tokenVersion={}",
                 saved.getId(), tenantId, saved.getTokenVersion());
@@ -259,6 +271,7 @@ public class RbacManagementService {
         if (!enabled) {
             refreshTokenService.revokeAllForUser(saved.getId());
         }
+        tokenStateCacheService.evictUser(saved.getId());
 
         log.info("Updated enabled={} for userId='{}' in tenantId='{}'; tokenVersion={}",
                 enabled, saved.getId(), tenantId, saved.getTokenVersion());

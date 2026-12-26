@@ -91,4 +91,27 @@ class NotificationEventConsumerTest {
         consumer.onTicketCreated("{\"ticketId\":\"" + ticketId + "\"}");
         verifyNoInteractions(notificationService);
     }
+
+    @Test
+    void onUserRolesUpdated_recordsRoleUpdatedNotification() {
+        UUID userId = UUID.randomUUID();
+        UUID tenantId = UUID.randomUUID();
+        String payload = """
+                {
+                  "userId": "%s",
+                  "tenantId": "%s",
+                  "roles": ["EMPLOYEE", "SUPPORT_AGENT"],
+                  "tokenVersion": 2,
+                  "updatedAt": "2026-12-26T10:00:00Z"
+                }
+                """.formatted(userId, tenantId);
+
+        consumer.onUserRolesUpdated(payload);
+
+        verify(notificationService).recordNotificationIfAbsent(
+                eq(tenantId), eq(userId), eq(NotificationType.ROLE_UPDATED),
+                eq("Access roles updated"),
+                eq("Your workspace access roles were updated to: EMPLOYEE, SUPPORT_AGENT."),
+                eq(userId), eq("USER"), eq("user-roles-updated:" + userId + ":2"));
+    }
 }

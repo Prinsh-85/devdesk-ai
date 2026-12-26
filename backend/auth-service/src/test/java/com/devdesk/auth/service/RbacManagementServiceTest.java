@@ -53,6 +53,12 @@ class RbacManagementServiceTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
+    @Mock
+    private AuthEventPublisher authEventPublisher;
+
+    @Mock
+    private TokenStateCacheService tokenStateCacheService;
+
     private RbacManagementService rbacService;
 
     @BeforeEach
@@ -63,7 +69,9 @@ class RbacManagementServiceTest {
                 userRepository,
                 tenantRepository,
                 refreshTokenService,
-                new AuthMapper()
+                new AuthMapper(),
+                authEventPublisher,
+                tokenStateCacheService
         );
     }
 
@@ -201,6 +209,7 @@ class RbacManagementServiceTest {
         assertThat(updated.roles()).containsExactly("EMPLOYEE");
         assertThat(updated.tokenVersion()).isEqualTo(2L);
         verify(refreshTokenService).revokeAllForUser(userId);
+        verify(authEventPublisher).publishUserRolesUpdated(adminUser, List.of("EMPLOYEE"));
     }
 
     @Test

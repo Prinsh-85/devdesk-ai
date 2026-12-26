@@ -35,6 +35,7 @@ public class AnalyticsService {
 
     private final TicketMetricRepository ticketMetricRepository;
     private final DocumentMetricRepository documentMetricRepository;
+    private final AnalyticsCacheService analyticsCacheService;
 
     @Transactional
     public void recordTicketCreated(TicketCreatedEvent event) {
@@ -54,6 +55,7 @@ public class AnalyticsService {
         record.setCategory(event.category() != null ? event.category() : "GENERAL");
         record.setStatus(event.status() != null ? event.status() : "OPEN");
         ticketMetricRepository.save(record);
+        analyticsCacheService.evictTenant(event.tenantId());
     }
 
     @Transactional
@@ -65,6 +67,7 @@ public class AnalyticsService {
                 .ifPresent(record -> {
                     record.setAssignedTo(event.assignedTo());
                     ticketMetricRepository.save(record);
+                    analyticsCacheService.evictTenant(event.tenantId());
                 });
     }
 
@@ -81,6 +84,7 @@ public class AnalyticsService {
                     }
                     record.setResolvedAt(event.resolvedAt());
                     ticketMetricRepository.save(record);
+                    analyticsCacheService.evictTenant(event.tenantId());
                 });
     }
 
@@ -102,6 +106,7 @@ public class AnalyticsService {
         record.setDeleted(false);
         record.setDeletedAt(null);
         documentMetricRepository.save(record);
+        analyticsCacheService.evictTenant(event.tenantId());
     }
 
     @Transactional
@@ -114,12 +119,17 @@ public class AnalyticsService {
                     record.setDeleted(true);
                     record.setDeletedAt(event.deletedAt() != null ? event.deletedAt() : Instant.now());
                     documentMetricRepository.save(record);
+                    analyticsCacheService.evictTenant(event.tenantId());
                 });
     }
 
     @Transactional(readOnly = true)
     public AnalyticsOverviewResponse getOverview(TenantContext context) {
         UUID tenantId = requireTenantId(context);
+        AnalyticsOverviewResponse cached = analyticsCacheService.getOverview(tenantId).orElse(null);
+        if (cached != null) {
+            return cached;
+        }
         List<TicketMetricRecord> tickets = ticketMetricRepository.findAllByTenantId(tenantId);
         List<DocumentMetricRecord> activeDocs = documentMetricRepository.findAllByTenantIdAndDeletedFalse(tenantId);
 
@@ -164,7 +174,7 @@ public class AnalyticsService {
 
         long totalStorageBytes = activeDocs.stream().mapToLong(DocumentMetricRecord::getFileSize).sum();
 
-        return new AnalyticsOverviewResponse(
+        AnalyticsOverviewResponse response = new AnalyticsOverviewResponse(
                 tenantId,
                 tickets.size(),
                 open,
@@ -180,11 +190,17 @@ public class AnalyticsService {
                 totalStorageBytes,
                 Instant.now()
         );
+        analyticsCacheService.putOverview(tenantId, response);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public TicketBreakdownResponse getTicketBreakdown(TenantContext context) {
         UUID tenantId = requireTenantId(context);
+        TicketBreakdownResponse cached = analyticsCacheService.getBreakdown(tenantId).orElse(null);
+        if (cached != null) {
+            return cached;
+        }
         List<TicketMetricRecord> tickets = ticketMetricRepository.findAllByTenantId(tenantId);
 
         Map<String, Long> byStatus = new LinkedHashMap<>();
@@ -196,7 +212,10 @@ public class AnalyticsService {
             byCategory.merge(ticket.getCategory(), 1L, Long::sum);
         }
 
-        return new TicketBreakdownResponse(tenantId, tickets.size(), byStatus, byPriority, byCategory);
+        TicketBreakdownResponse response = new TicketBreakdownResponse(
+                tenantId, tickets.size(), byStatus, byPriority, byCategory);
+        analyticsCacheService.putBreakdown(tenantId, response);
+        return response;
     }
 
     private UUID requireTenantId(TenantContext context) {

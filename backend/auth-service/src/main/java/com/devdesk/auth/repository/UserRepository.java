@@ -60,4 +60,20 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             WHERE u.tenantId = :tenantId
             """)
     int incrementTokenVersionForTenant(@Param("tenantId") UUID tenantId, @Param("now") Instant now);
+
+    @Query("""
+            SELECT DISTINCT u.id
+            FROM User u
+            JOIN u.roles r
+            WHERE u.tenantId = :tenantId
+              AND r.id = :roleId
+            """)
+    List<UUID> findUserIdsByTenantIdAndRoleId(@Param("tenantId") UUID tenantId, @Param("roleId") UUID roleId);
+
+    @Query("""
+            SELECT u.id
+            FROM User u
+            WHERE u.tenantId = :tenantId
+            """)
+    List<UUID> findUserIdsByTenantId(@Param("tenantId") UUID tenantId);
 }

@@ -59,6 +59,9 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
+    @Mock
+    private TokenStateCacheService tokenStateCacheService;
+
     private PasswordEncoder passwordEncoder;
     private JwtTokenService jwtTokenService;
     private AuthService authService;
@@ -78,7 +81,8 @@ class AuthServiceTest {
                 passwordEncoder,
                 jwtTokenService,
                 refreshTokenService,
-                new AuthMapper()
+                new AuthMapper(),
+                tokenStateCacheService
         );
     }
 

@@ -13,3 +13,6 @@ target/
 # IDE
 .idea/
 *.iml
+
+# Local runtime logs & PIDs
+.logs/

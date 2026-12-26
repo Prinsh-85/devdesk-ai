@@ -35,7 +35,7 @@ import java.util.UUID;
  */
 @Slf4j
 @Configuration
-@EnableConfigurationProperties({AuthJwtProperties.class, AuthBootstrapProperties.class})
+@EnableConfigurationProperties({AuthJwtProperties.class, AuthBootstrapProperties.class, AuthKafkaProperties.class})
 public class RsaKeyConfig {
 
     @Bean

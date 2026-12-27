@@ -71,9 +71,16 @@ export const Layout: React.FC = () => {
     },
     {
       to: '/platform/tenants',
-      label: 'SaaS Tenants',
+      label: 'Platform Governance',
       icon: Building2,
-      visible: hasRole('SUPER_ADMIN') && hasPermission('TENANT_MANAGE'),
+      visible:
+        hasRole('SUPER_ADMIN') &&
+        hasAnyPermission([
+          'TENANT_MANAGE',
+          'PLATFORM_ANALYTICS_READ',
+          'PLATFORM_ADMIN_MANAGE',
+          'PLATFORM_SETTINGS_MANAGE',
+        ]),
     },
   ];
 

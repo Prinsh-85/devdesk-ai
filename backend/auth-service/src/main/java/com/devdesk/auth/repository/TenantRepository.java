@@ -1,6 +1,7 @@
 package com.devdesk.auth.repository;
 
 import com.devdesk.auth.entity.Tenant;
+import com.devdesk.auth.entity.TenantStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -19,4 +20,8 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
     Optional<Tenant> findFirstBySystemPlatformTrue();
 
     List<Tenant> findAllByOrderByCreatedAtDesc();
+
+    long countBySystemPlatformFalse();
+
+    long countBySystemPlatformFalseAndStatus(TenantStatus status);
 }

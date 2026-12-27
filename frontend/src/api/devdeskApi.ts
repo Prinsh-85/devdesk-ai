@@ -6,10 +6,13 @@ import type {
   ChatMessageResponse,
   ChatSessionDetailResponse,
   ChatSessionSummaryResponse,
+  CreatePlatformAdminRequest,
   DocumentResponse,
   LoginRequest,
   NotificationResponse,
   PermissionResponse,
+  PlatformAnalyticsResponse,
+  PlatformSettingsResponse,
   RegisterEmployeeRequest,
   RoleResponse,
   SimilarChunkResponse,
@@ -67,6 +70,16 @@ export const platformApi = {
     apiClient.post<TenantResponse>('/api/platform/tenants', payload).then((r) => r.data),
   updateTenantStatus: (tenantId: string, status: TenantStatus) =>
     apiClient.patch<TenantResponse>(`/api/platform/tenants/${tenantId}/status`, { status }).then((r) => r.data),
+  analytics: () =>
+    apiClient.get<PlatformAnalyticsResponse>('/api/platform/analytics').then((r) => r.data),
+  settings: () =>
+    apiClient.get<PlatformSettingsResponse>('/api/platform/settings').then((r) => r.data),
+  listAdmins: () =>
+    apiClient.get<UserSummaryResponse[]>('/api/platform/admins').then((r) => r.data),
+  createAdmin: (payload: CreatePlatformAdminRequest) =>
+    apiClient.post<UserSummaryResponse>('/api/platform/admins', payload).then((r) => r.data),
+  updateAdminStatus: (userId: string, enabled: boolean) =>
+    apiClient.patch<UserSummaryResponse>(`/api/platform/admins/${userId}/status`, { enabled }).then((r) => r.data),
 };
 
 export const documentApi = {

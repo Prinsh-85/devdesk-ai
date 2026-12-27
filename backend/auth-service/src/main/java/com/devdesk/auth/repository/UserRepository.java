@@ -76,4 +76,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             WHERE u.tenantId = :tenantId
             """)
     List<UUID> findUserIdsByTenantId(@Param("tenantId") UUID tenantId);
+
+    @Query("""
+            SELECT COUNT(u.id)
+            FROM User u
+            JOIN Tenant t ON t.id = u.tenantId
+            WHERE t.systemPlatform = false
+            """)
+    long countCustomerTenantUsers();
+
+    long countByTenantIdAndEnabledTrue(UUID tenantId);
 }

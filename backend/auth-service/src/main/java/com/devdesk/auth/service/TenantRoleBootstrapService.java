@@ -36,7 +36,11 @@ public class TenantRoleBootstrapService {
         PLATFORM_PERMISSIONS.put("TENANT_MANAGE",
                 new PermissionSeed("Create, view, suspend, and reactivate company tenants"));
         PLATFORM_PERMISSIONS.put("PLATFORM_ANALYTICS_READ",
-                new PermissionSeed("Read platform-wide SaaS operational metrics"));
+                new PermissionSeed("Read aggregate platform-wide SaaS metrics without tenant PII"));
+        PLATFORM_PERMISSIONS.put("PLATFORM_ADMIN_MANAGE",
+                new PermissionSeed("Manage platform SUPER_ADMIN operators inside the internal platform tenant"));
+        PLATFORM_PERMISSIONS.put("PLATFORM_SETTINGS_MANAGE",
+                new PermissionSeed("View non-secret platform security and isolation settings"));
 
         TENANT_PERMISSIONS.put("DOCUMENT_READ",
                 new PermissionSeed("List and download authorized company documents"));
@@ -94,22 +98,33 @@ public class TenantRoleBootstrapService {
     @Transactional
     public Role ensurePlatformSuperAdminRole() {
         ensurePermissionsSeeded();
+        Set<Permission> platformPerms = permissionRepository
+                .findByNameIn(PLATFORM_PERMISSIONS.keySet())
+                .stream()
+                .collect(Collectors.toSet());
+
         return roleRepository.findByScopeAndNameIgnoreCase(RoleScope.PLATFORM, ROLE_SUPER_ADMIN)
-                .orElseGet(() -> {
-                    Set<Permission> platformPerms = permissionRepository
-                            .findByNameIn(PLATFORM_PERMISSIONS.keySet())
-                            .stream()
+                .map(existing -> {
+                    Set<String> existingNames = existing.getPermissions().stream()
+                            .map(Permission::getName)
                             .collect(Collectors.toSet());
-                    return roleRepository.save(Role.builder()
-                            .tenantId(null)
-                            .name(ROLE_SUPER_ADMIN)
-                            .scope(RoleScope.PLATFORM)
-                            .description("Platform super administrator for SaaS tenant governance")
-                            .active(true)
-                            .systemProtected(true)
-                            .permissions(platformPerms)
-                            .build());
-                });
+                    if (!existingNames.containsAll(PLATFORM_PERMISSIONS.keySet())) {
+                        Set<Permission> merged = new java.util.HashSet<>(existing.getPermissions());
+                        merged.addAll(platformPerms);
+                        existing.setPermissions(merged);
+                        return roleRepository.save(existing);
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> roleRepository.save(Role.builder()
+                        .tenantId(null)
+                        .name(ROLE_SUPER_ADMIN)
+                        .scope(RoleScope.PLATFORM)
+                        .description("Platform super administrator for SaaS tenant governance")
+                        .active(true)
+                        .systemProtected(true)
+                        .permissions(platformPerms)
+                        .build()));
     }
 
     /**

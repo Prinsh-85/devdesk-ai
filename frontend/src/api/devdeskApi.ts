@@ -142,8 +142,8 @@ export const ticketApi = {
     apiClient.get<TicketDetailResponse>(`/api/tickets/${id}`).then((r) => r.data),
   create: (payload: { title: string; description: string; category?: string; priority: TicketPriority }) =>
     apiClient.post<TicketResponse>('/api/tickets', payload).then((r) => r.data),
-  assign: (id: string, assignedTo: string) =>
-    apiClient.patch<TicketResponse>(`/api/tickets/${id}/assign`, { assignedTo }).then((r) => r.data),
+  assign: (id: string, assignedTo: string, assignedToName?: string) =>
+    apiClient.patch<TicketResponse>(`/api/tickets/${id}/assign`, { assignedTo, assignedToName }).then((r) => r.data),
   updateStatus: (id: string, status: TicketStatus, resolutionNote?: string) =>
     apiClient.patch<TicketResponse>(`/api/tickets/${id}/status`, { status, resolutionNote }).then((r) => r.data),
   addComment: (id: string, body: string, internalNote = false) =>

@@ -9,7 +9,7 @@ import type { TicketPriority, TicketStatus } from '../types/api';
 const STATUS_OPTIONS: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'WAITING_FOR_CUSTOMER', 'RESOLVED', 'CLOSED'];
 
 export const TicketsPage: React.FC = () => {
-  const { hasPermission, hasAnyPermission } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
   const queryClient = useQueryClient();
 
   const canCreate = hasPermission('TICKET_CREATE');
@@ -65,7 +65,10 @@ export const TicketsPage: React.FC = () => {
   });
 
   const assignMutation = useMutation({
-    mutationFn: () => ticketApi.assign(selectedTicketId!, assigneeId),
+    mutationFn: () => {
+      const selectedAssignee = users.find((u) => u.id === assigneeId);
+      return ticketApi.assign(selectedTicketId!, assigneeId, selectedAssignee?.fullName);
+    },
     onSuccess: () => {
       setActionError(null);
       queryClient.invalidateQueries({ queryKey: ['tickets'] });
@@ -232,7 +235,14 @@ export const TicketsPage: React.FC = () => {
                 <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-400">
                   <span>Priority: {detail.ticket.priority}</span>
                   <span>Category: {detail.ticket.category}</span>
-                  <span>Assigned: {detail.ticket.assignedTo ?? 'Unassigned'}</span>
+                  <span>
+                    Assigned:{' '}
+                    {!detail.ticket.assignedTo
+                      ? 'Unassigned'
+                      : detail.ticket.assignedToName ||
+                        users.find((u) => u.id === detail.ticket.assignedTo)?.fullName ||
+                        (detail.ticket.assignedTo === user?.id ? user.fullName : detail.ticket.assignedTo)}
+                  </span>
                 </div>
               </div>
 

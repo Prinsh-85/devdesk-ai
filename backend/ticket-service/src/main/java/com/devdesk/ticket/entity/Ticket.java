@@ -76,6 +76,9 @@ public class Ticket {
     @Column(name = "assigned_to")
     private UUID assignedTo;
 
+    @Column(name = "assigned_to_name", length = 150)
+    private String assignedToName;
+
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
 

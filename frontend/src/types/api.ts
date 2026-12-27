@@ -189,6 +189,7 @@ export interface TicketResponse {
   status: TicketStatus;
   createdBy: string;
   assignedTo: string | null;
+  assignedToName?: string | null;
   resolutionNote: string | null;
   resolvedAt: string | null;
   createdAt: string;

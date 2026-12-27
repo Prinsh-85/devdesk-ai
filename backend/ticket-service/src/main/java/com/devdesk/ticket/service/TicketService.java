@@ -125,6 +125,7 @@ public class TicketService {
 
         TicketStatus previousStatus = ticket.getStatus();
         ticket.setAssignedTo(request.assignedTo());
+        ticket.setAssignedToName(StringUtils.hasText(request.assignedToName()) ? request.assignedToName().trim() : null);
         if (ticket.getStatus() == TicketStatus.OPEN) {
             ticket.setStatus(TicketStatus.IN_PROGRESS);
         }

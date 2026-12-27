@@ -52,6 +52,14 @@ public class CachingTokenStateClient implements TokenStateClient {
                 .switchIfEmpty(Mono.defer(() -> fetchAndCache(key, userId)));
     }
 
+    @Override
+    public Mono<TokenState> refreshTokenState(UUID userId) {
+        if (!properties.isTokenStateCacheEnabled()) {
+            return delegate.fetchTokenState(userId);
+        }
+        return fetchAndCache(KEY_PREFIX + userId, userId);
+    }
+
     private Mono<TokenState> fetchAndCache(String key, UUID userId) {
         return delegate.fetchTokenState(userId)
                 .flatMap(state -> cacheState(key, state).thenReturn(state));

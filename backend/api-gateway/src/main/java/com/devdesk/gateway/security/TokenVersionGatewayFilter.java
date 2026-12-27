@@ -1,6 +1,8 @@
 package com.devdesk.gateway.security;
 
 import com.devdesk.gateway.config.GatewaySecurityProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -23,6 +25,8 @@ import java.util.UUID;
  */
 @Component
 public class TokenVersionGatewayFilter implements WebFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(TokenVersionGatewayFilter.class);
 
     private final GatewaySecurityProperties properties;
     private final TokenStateClient tokenStateClient;
@@ -74,14 +78,39 @@ public class TokenVersionGatewayFilter implements WebFilter {
                         return unauthorized(exchange, "Unable to verify active token state");
                     }
                     TokenStateClient.TokenState state = optState.get();
-                    if (!state.enabled()
-                            || !state.tenantActive()
-                            || !tenantId.equals(state.tenantId())
-                            || state.tokenVersion() != tokenVersion) {
-                        return unauthorized(exchange, "Access token has been revoked or superseded");
+                    // A cryptographically verified RS256 JWT carrying a strictly higher tokenVersion
+                    // indicates a stale cached entry; bypass cache once to reconcile against auth-service.
+                    if (tokenVersion > state.tokenVersion()) {
+                        return tokenStateClient.refreshTokenState(userId)
+                                .map(Optional::of)
+                                .defaultIfEmpty(Optional.empty())
+                                .flatMap(refreshed -> evaluateState(exchange, chain, tenantId, tokenVersion, refreshed));
                     }
-                    return chain.filter(exchange);
+                    return evaluateState(exchange, chain, tenantId, tokenVersion, optState);
                 });
+    }
+
+    private Mono<Void> evaluateState(
+            ServerWebExchange exchange,
+            WebFilterChain chain,
+            UUID tenantId,
+            long tokenVersion,
+            Optional<TokenStateClient.TokenState> optState) {
+        if (optState.isEmpty()) {
+            log.warn("Rejecting request {}: unable to verify active token state", exchange.getRequest().getPath());
+            return unauthorized(exchange, "Unable to verify active token state");
+        }
+        TokenStateClient.TokenState state = optState.get();
+        if (!state.enabled()
+                || !state.tenantActive()
+                || !tenantId.equals(state.tenantId())
+                || state.tokenVersion() != tokenVersion) {
+            log.warn("Rejecting request {} for userId='{}': enabled={}, tenantActive={}, jwtTenant='{}', stateTenant='{}', jwtVer={}, stateVer={}",
+                    exchange.getRequest().getPath(), state.userId(), state.enabled(), state.tenantActive(),
+                    tenantId, state.tenantId(), tokenVersion, state.tokenVersion());
+            return unauthorized(exchange, "Access token has been revoked or superseded");
+        }
+        return chain.filter(exchange);
     }
 
     private Mono<Void> unauthorized(ServerWebExchange exchange, String message) {

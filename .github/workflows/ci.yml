@@ -37,12 +37,15 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Make Maven wrapper executable
-        run: chmod +x backend/${{ matrix.service }}/mvnw
-
       - name: Run Maven unit and security tests
         working-directory: backend/${{ matrix.service }}
-        run: ./mvnw -B test -Duser.timezone=Asia/Kolkata
+        run: |
+          if command -v mvn >/dev/null 2>&1; then
+            mvn -B test -Duser.timezone=Asia/Kolkata
+          else
+            chmod +x ./mvnw
+            ./mvnw -B test -Duser.timezone=Asia/Kolkata
+          fi
 
   frontend-ci:
     name: Frontend (React + TypeScript)

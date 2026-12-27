@@ -83,6 +83,32 @@ export interface TenantResponse {
   updatedAt: string;
 }
 
+export interface PlatformAnalyticsResponse {
+  totalCompanyTenants: number;
+  activeCompanyTenants: number;
+  suspendedCompanyTenants: number;
+  totalCompanyUsersCount: number;
+  totalPlatformOperators: number;
+  generatedAt: string;
+}
+
+export interface PlatformSettingsResponse {
+  platformTenantSlug: string;
+  jwtIssuer: string;
+  jwtSigningAlgorithm: string;
+  accessTokenTtlSeconds: number;
+  refreshTokenTtlSeconds: number;
+  dynamicRbacEnabled: boolean;
+  tenantIsolationModel: string;
+  platformPermissions: PermissionResponse[];
+}
+
+export interface CreatePlatformAdminRequest {
+  fullName: string;
+  email: string;
+  password: string;
+}
+
 export interface DocumentResponse {
   id: string;
   tenantId: string;

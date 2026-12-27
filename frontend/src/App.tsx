@@ -88,7 +88,15 @@ export const AppRoutes: React.FC = () => (
       <Route
         path="platform/tenants"
         element={
-          <ProtectedRoute requiredRole="SUPER_ADMIN" anyPermissions={['TENANT_MANAGE']}>
+          <ProtectedRoute
+            requiredRole="SUPER_ADMIN"
+            anyPermissions={[
+              'TENANT_MANAGE',
+              'PLATFORM_ANALYTICS_READ',
+              'PLATFORM_ADMIN_MANAGE',
+              'PLATFORM_SETTINGS_MANAGE',
+            ]}
+          >
             <PlatformTenantsPage />
           </ProtectedRoute>
         }

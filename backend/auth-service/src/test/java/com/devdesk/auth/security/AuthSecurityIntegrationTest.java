@@ -215,5 +215,76 @@ class AuthSecurityIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"HACKER\",\"permissionNames\":[\"RAG_CHAT\"]}"))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/platform/analytics")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void superAdmin_canAccessPlatformGovernance_butCannotAccessCompanyEmployeeEndpoints() throws Exception {
+        UUID platformTenantId = UUID.randomUUID();
+        Tenant platformTenant = Tenant.builder()
+                .id(platformTenantId)
+                .name("DevDesk Platform")
+                .slug("platform")
+                .status(TenantStatus.ACTIVE)
+                .systemPlatform(true)
+                .build();
+
+        Permission tenantManage = Permission.builder().name("TENANT_MANAGE").scope(RoleScope.PLATFORM).build();
+        Permission analyticsRead = Permission.builder().name("PLATFORM_ANALYTICS_READ").scope(RoleScope.PLATFORM).build();
+        Permission adminManage = Permission.builder().name("PLATFORM_ADMIN_MANAGE").scope(RoleScope.PLATFORM).build();
+        Permission settingsManage = Permission.builder().name("PLATFORM_SETTINGS_MANAGE").scope(RoleScope.PLATFORM).build();
+
+        Role superAdminRole = Role.builder()
+                .id(UUID.randomUUID())
+                .name("SUPER_ADMIN")
+                .scope(RoleScope.PLATFORM)
+                .active(true)
+                .systemProtected(true)
+                .permissions(Set.of(tenantManage, analyticsRead, adminManage, settingsManage))
+                .build();
+
+        User superAdmin = User.builder()
+                .id(UUID.randomUUID())
+                .tenantId(platformTenantId)
+                .fullName("Platform Owner")
+                .email("superadmin@devdesk.ai")
+                .passwordHash("hash")
+                .enabled(true)
+                .tokenVersion(1L)
+                .roles(Set.of(superAdminRole))
+                .build();
+
+        when(tenantRepository.findById(platformTenantId)).thenReturn(Optional.of(platformTenant));
+        when(tenantRepository.findFirstBySystemPlatformTrue()).thenReturn(Optional.of(platformTenant));
+        when(userRepository.findById(superAdmin.getId())).thenReturn(Optional.of(superAdmin));
+        when(userRepository.findByTenantIdOrderByCreatedAtDesc(platformTenantId)).thenReturn(List.of(superAdmin));
+
+        String superToken = jwtTokenService.generateAccessToken(superAdmin, platformTenant);
+
+        mockMvc.perform(get("/api/platform/analytics")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/platform/settings")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.platformTenantSlug").value("platform"));
+
+        mockMvc.perform(get("/api/platform/admins")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").value("superadmin@devdesk.ai"));
+
+        // Privacy guarantee: SUPER_ADMIN cannot read company users or company roles
+        mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/auth/roles")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isForbidden());
     }
 }

@@ -175,6 +175,7 @@ public class AuthService {
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthTokenResponse refresh(RefreshTokenRequest request) {
         RefreshTokenService.RotatedRefreshResult rotated = refreshTokenService.rotate(request.refreshToken());
+        tokenStateCacheService.evictUser(rotated.user().getId());
         String accessToken = jwtTokenService.generateAccessToken(rotated.user(), rotated.tenant());
         return new AuthTokenResponse(
                 "Bearer",
@@ -232,6 +233,7 @@ public class AuthService {
     }
 
     private AuthTokenResponse issueTokens(User user, Tenant tenant) {
+        tokenStateCacheService.evictUser(user.getId());
         String accessToken = jwtTokenService.generateAccessToken(user, tenant);
         RefreshTokenService.IssuedRefreshToken issuedRefresh = refreshTokenService.issueNewToken(user);
         return new AuthTokenResponse(

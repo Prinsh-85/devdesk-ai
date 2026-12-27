@@ -13,4 +13,11 @@ public interface TokenStateClient {
     }
 
     Mono<TokenState> fetchTokenState(UUID userId);
+
+    /**
+     * Bypasses any cached token-state snapshot and queries auth-service directly.
+     */
+    default Mono<TokenState> refreshTokenState(UUID userId) {
+        return fetchTokenState(userId);
+    }
 }

@@ -2,12 +2,20 @@ export type RoleScope = 'PLATFORM' | 'TENANT';
 export type TenantStatus = 'ACTIVE' | 'SUSPENDED';
 export type TicketPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'WAITING_FOR_CUSTOMER' | 'RESOLVED' | 'CLOSED';
+export type TicketRelationshipType =
+  | 'RELATES_TO'
+  | 'DUPLICATES'
+  | 'CAUSED_BY'
+  | 'BLOCKS'
+  | 'DEPENDS_ON'
+  | 'FOLLOW_UP';
 export type ChatRole = 'USER' | 'ASSISTANT';
 
 export interface ErrorResponse {
   timestamp: string;
   status: number;
   error: string;
+  errorCode?: string;
   message: string;
   path: string;
 }
@@ -207,9 +215,32 @@ export interface TicketCommentResponse {
   createdAt: string;
 }
 
+export interface TicketLinkResponse {
+  id: string;
+  relationshipType: TicketRelationshipType;
+  direction: 'OUTGOING' | 'INCOMING';
+  linkedTicketId: string;
+  linkedTicketNumber: string;
+  linkedTicketTitle: string;
+  linkedTicketStatus: TicketStatus;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TicketAuditLogResponse {
+  id: string;
+  action: string;
+  actorId: string;
+  actorEmail: string | null;
+  details: string;
+  createdAt: string;
+}
+
 export interface TicketDetailResponse {
   ticket: TicketResponse;
   comments: TicketCommentResponse[];
+  links?: TicketLinkResponse[];
+  auditLogs?: TicketAuditLogResponse[];
 }
 
 export interface NotificationResponse {

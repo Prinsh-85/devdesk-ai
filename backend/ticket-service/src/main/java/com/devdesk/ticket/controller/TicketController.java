@@ -2,9 +2,11 @@ package com.devdesk.ticket.controller;
 
 import com.devdesk.ticket.dto.AssignTicketRequest;
 import com.devdesk.ticket.dto.CreateTicketCommentRequest;
+import com.devdesk.ticket.dto.CreateTicketLinkRequest;
 import com.devdesk.ticket.dto.CreateTicketRequest;
 import com.devdesk.ticket.dto.TicketCommentResponse;
 import com.devdesk.ticket.dto.TicketDetailResponse;
+import com.devdesk.ticket.dto.TicketLinkResponse;
 import com.devdesk.ticket.dto.TicketResponse;
 import com.devdesk.ticket.dto.UpdateTicketStatusRequest;
 import com.devdesk.ticket.entity.TicketStatus;
@@ -94,5 +96,16 @@ public class TicketController {
         TenantContext context = TenantContext.fromAuthentication(authentication);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ticketService.addComment(id, request, context));
+    }
+
+    @PostMapping("/{id}/links")
+    @PreAuthorize("hasAnyAuthority('TICKET_CREATE', 'TICKET_READ_ALL', 'TICKET_READ_ASSIGNED', 'TICKET_READ_OWN')")
+    public ResponseEntity<TicketLinkResponse> linkTicket(
+            @PathVariable UUID id,
+            @Valid @RequestBody CreateTicketLinkRequest request,
+            Authentication authentication) {
+        TenantContext context = TenantContext.fromAuthentication(authentication);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ticketService.linkTicket(id, request, context));
     }
 }

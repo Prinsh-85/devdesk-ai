@@ -1,6 +1,8 @@
 package com.devdesk.ticket;
 
+import com.devdesk.ticket.repository.TicketAuditLogRepository;
 import com.devdesk.ticket.repository.TicketCommentRepository;
+import com.devdesk.ticket.repository.TicketLinkRepository;
 import com.devdesk.ticket.repository.TicketRepository;
 import com.devdesk.ticket.service.TicketEventPublisher;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,12 @@ class TicketServiceApplicationTests {
 
     @MockitoBean
     private TicketCommentRepository ticketCommentRepository;
+
+    @MockitoBean
+    private TicketLinkRepository ticketLinkRepository;
+
+    @MockitoBean
+    private TicketAuditLogRepository ticketAuditLogRepository;
 
     @MockitoBean
     private TicketEventPublisher ticketEventPublisher;

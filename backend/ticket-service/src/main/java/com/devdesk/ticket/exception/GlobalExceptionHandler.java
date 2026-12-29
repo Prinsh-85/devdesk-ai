@@ -24,6 +24,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(TicketClosedException.class)
+    public ResponseEntity<ErrorResponse> handleTicketClosed(
+            TicketClosedException ex, HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, ex.getErrorCode(), ex.getMessage(), request);
+    }
+
     @ExceptionHandler(InvalidTicketOperationException.class)
     public ResponseEntity<ErrorResponse> handleInvalidOperation(
             InvalidTicketOperationException ex, HttpServletRequest request) {
@@ -62,10 +68,16 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message, HttpServletRequest request) {
+        return build(status, null, message, request);
+    }
+
+    private ResponseEntity<ErrorResponse> build(
+            HttpStatus status, String errorCode, String message, HttpServletRequest request) {
         return ResponseEntity.status(status).body(new ErrorResponse(
                 Instant.now(),
                 status.value(),
                 status.getReasonPhrase(),
+                errorCode,
                 message,
                 request.getRequestURI()
         ));

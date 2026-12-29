@@ -2,18 +2,27 @@ package com.devdesk.ticket.service;
 
 import com.devdesk.ticket.dto.AssignTicketRequest;
 import com.devdesk.ticket.dto.CreateTicketCommentRequest;
+import com.devdesk.ticket.dto.CreateTicketLinkRequest;
 import com.devdesk.ticket.dto.CreateTicketRequest;
+import com.devdesk.ticket.dto.TicketAuditLogResponse;
 import com.devdesk.ticket.dto.TicketCommentResponse;
 import com.devdesk.ticket.dto.TicketDetailResponse;
+import com.devdesk.ticket.dto.TicketLinkResponse;
 import com.devdesk.ticket.dto.TicketResponse;
 import com.devdesk.ticket.dto.UpdateTicketStatusRequest;
 import com.devdesk.ticket.entity.Ticket;
+import com.devdesk.ticket.entity.TicketAuditLog;
 import com.devdesk.ticket.entity.TicketComment;
+import com.devdesk.ticket.entity.TicketLink;
 import com.devdesk.ticket.entity.TicketPriority;
+import com.devdesk.ticket.entity.TicketRelationshipType;
 import com.devdesk.ticket.entity.TicketStatus;
 import com.devdesk.ticket.exception.InvalidTicketOperationException;
+import com.devdesk.ticket.exception.TicketClosedException;
 import com.devdesk.ticket.exception.TicketNotFoundException;
+import com.devdesk.ticket.repository.TicketAuditLogRepository;
 import com.devdesk.ticket.repository.TicketCommentRepository;
+import com.devdesk.ticket.repository.TicketLinkRepository;
 import com.devdesk.ticket.repository.TicketRepository;
 import com.devdesk.ticket.security.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +36,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Business logic for multi-tenant support tickets with strict record-level authorization:
@@ -43,11 +53,19 @@ public class TicketService {
 
     private final TicketRepository ticketRepository;
     private final TicketCommentRepository commentRepository;
+    private final TicketLinkRepository ticketLinkRepository;
+    private final TicketAuditLogRepository auditLogRepository;
     private final TicketEventPublisher eventPublisher;
 
     @Transactional
     public TicketResponse createTicket(CreateTicketRequest request, TenantContext context) {
         requireUserContext(context);
+
+        Ticket relatedTarget = null;
+        if (request.relatedTicketId() != null) {
+            relatedTarget = findTenantTicketOrThrow(request.relatedTicketId(), context.tenantId());
+            enforceReadAccess(relatedTarget, context);
+        }
 
         String category = StringUtils.hasText(request.category())
                 ? request.category().trim().toUpperCase(Locale.ROOT)
@@ -66,6 +84,21 @@ public class TicketService {
                 .build();
 
         Ticket saved = ticketRepository.save(ticket);
+        recordAudit(
+                saved.getTenantId(),
+                saved.getId(),
+                "TICKET_CREATED",
+                context,
+                "Created ticket " + saved.getTicketNumber() + " with status OPEN"
+        );
+
+        if (relatedTarget != null) {
+            TicketRelationshipType relType = (request.relationshipType() != null)
+                    ? request.relationshipType()
+                    : TicketRelationshipType.FOLLOW_UP;
+            createLinkRecord(saved, relatedTarget, relType, context);
+        }
+
         log.info("Created ticket id='{}', number='{}', tenantId='{}', createdBy='{}'",
                 saved.getId(), saved.getTicketNumber(), saved.getTenantId(), saved.getCreatedBy());
         eventPublisher.publishTicketCreated(saved);
@@ -112,16 +145,59 @@ public class TicketService {
                 .map(TicketCommentResponse::from)
                 .toList();
 
-        return new TicketDetailResponse(TicketResponse.from(ticket), comments);
+        List<TicketLink> outgoing = ticketLinkRepository
+                .findByTenantIdAndSourceTicketIdOrderByCreatedAtDesc(context.tenantId(), ticketId);
+        List<TicketLink> incoming = ticketLinkRepository
+                .findByTenantIdAndTargetTicketIdOrderByCreatedAtDesc(context.tenantId(), ticketId);
+
+        List<TicketLinkResponse> links = Stream.concat(outgoing.stream(), incoming.stream())
+                .filter(link -> {
+                    Ticket other = link.getSourceTicket().getId().equals(ticketId)
+                            ? link.getTargetTicket()
+                            : link.getSourceTicket();
+                    return canReadTicket(other, context);
+                })
+                .map(link -> TicketLinkResponse.fromPerspective(link, ticketId))
+                .toList();
+
+        List<TicketAuditLogResponse> auditLogs = auditLogRepository
+                .findByTenantIdAndTicketIdOrderByCreatedAtAsc(context.tenantId(), ticketId)
+                .stream()
+                .map(TicketAuditLogResponse::from)
+                .toList();
+
+        return new TicketDetailResponse(TicketResponse.from(ticket), comments, links, auditLogs);
+    }
+
+    @Transactional
+    public TicketLinkResponse linkTicket(
+            UUID ticketId, CreateTicketLinkRequest request, TenantContext context) {
+        requireUserContext(context);
+        Ticket sourceTicket = findTenantTicketOrThrow(ticketId, context.tenantId());
+        enforceReadAccess(sourceTicket, context);
+        validateTicketIsNotClosed(sourceTicket);
+
+        if (ticketId.equals(request.targetTicketId())) {
+            throw new InvalidTicketOperationException("A ticket cannot be linked to itself");
+        }
+
+        Ticket targetTicket = findTenantTicketOrThrow(request.targetTicketId(), context.tenantId());
+        enforceReadAccess(targetTicket, context);
+
+        if (ticketLinkRepository.existsByTenantIdAndSourceTicketIdAndTargetTicketIdAndRelationshipType(
+                context.tenantId(), ticketId, request.targetTicketId(), request.relationshipType())) {
+            throw new InvalidTicketOperationException("This ticket relationship already exists");
+        }
+
+        TicketLink saved = createLinkRecord(sourceTicket, targetTicket, request.relationshipType(), context);
+        return TicketLinkResponse.fromPerspective(saved, ticketId);
     }
 
     @Transactional
     public TicketResponse assignTicket(UUID ticketId, AssignTicketRequest request, TenantContext context) {
         requireUserContext(context);
         Ticket ticket = findTenantTicketOrThrow(ticketId, context.tenantId());
-        if (ticket.getStatus() == TicketStatus.CLOSED) {
-            throw new InvalidTicketOperationException("Cannot assign a CLOSED ticket");
-        }
+        validateTicketIsNotClosed(ticket);
 
         TicketStatus previousStatus = ticket.getStatus();
         ticket.setAssignedTo(request.assignedTo());
@@ -131,6 +207,15 @@ public class TicketService {
         }
 
         Ticket saved = ticketRepository.save(ticket);
+        recordAudit(
+                saved.getTenantId(),
+                saved.getId(),
+                "TICKET_ASSIGNED",
+                context,
+                "Assigned ticket to " + (StringUtils.hasText(saved.getAssignedToName())
+                        ? saved.getAssignedToName()
+                        : saved.getAssignedTo())
+        );
         log.info("Assigned ticket id='{}' to userId='{}' in tenantId='{}'",
                 saved.getId(), saved.getAssignedTo(), saved.getTenantId());
         eventPublisher.publishTicketAssigned(saved, context.userId());
@@ -145,10 +230,10 @@ public class TicketService {
         requireUserContext(context);
         Ticket ticket = findTenantTicketOrThrow(ticketId, context.tenantId());
         enforceStatusUpdateAccess(ticket, context);
+        validateTicketIsNotClosed(ticket);
 
         TicketStatus previousStatus = ticket.getStatus();
         TicketStatus targetStatus = request.status();
-        validateStatusTransition(previousStatus, targetStatus);
 
         ticket.setStatus(targetStatus);
         if (StringUtils.hasText(request.resolutionNote())) {
@@ -164,6 +249,15 @@ public class TicketService {
         }
 
         Ticket saved = ticketRepository.save(ticket);
+        if (previousStatus != targetStatus) {
+            recordAudit(
+                    saved.getTenantId(),
+                    saved.getId(),
+                    "TICKET_STATUS_CHANGED",
+                    context,
+                    "Status changed from " + previousStatus + " to " + targetStatus
+            );
+        }
         log.info("Updated ticket id='{}' status {} -> {} in tenantId='{}'",
                 saved.getId(), previousStatus, targetStatus, saved.getTenantId());
         if (previousStatus != targetStatus) {
@@ -178,6 +272,7 @@ public class TicketService {
         requireUserContext(context);
         Ticket ticket = findTenantTicketOrThrow(ticketId, context.tenantId());
         enforceReadAccess(ticket, context);
+        validateTicketIsNotClosed(ticket);
 
         if (request.internalNote() && !canViewInternalNotes(context)) {
             throw new AccessDeniedException("Only support agents or administrators can add internal notes");
@@ -205,19 +300,66 @@ public class TicketService {
     }
 
     private void enforceReadAccess(Ticket ticket, TenantContext context) {
+        if (!canReadTicket(ticket, context)) {
+            throw new AccessDeniedException("You do not have permission to access this ticket");
+        }
+    }
+
+    private boolean canReadTicket(Ticket ticket, TenantContext context) {
         if (context.hasPermission("TICKET_READ_ALL")) {
-            return;
+            return true;
         }
         boolean isCreator = context.userId().equals(ticket.getCreatedBy());
         boolean isAssignee = ticket.getAssignedTo() != null && context.userId().equals(ticket.getAssignedTo());
 
         if (context.hasPermission("TICKET_READ_ASSIGNED") && (isCreator || isAssignee)) {
-            return;
+            return true;
         }
-        if (context.hasPermission("TICKET_READ_OWN") && isCreator) {
-            return;
-        }
-        throw new AccessDeniedException("You do not have permission to access this ticket");
+        return context.hasPermission("TICKET_READ_OWN") && isCreator;
+    }
+
+    private TicketLink createLinkRecord(
+            Ticket sourceTicket,
+            Ticket targetTicket,
+            TicketRelationshipType relationshipType,
+            TenantContext context) {
+        TicketLink link = TicketLink.builder()
+                .tenantId(context.tenantId())
+                .sourceTicket(sourceTicket)
+                .targetTicket(targetTicket)
+                .relationshipType(relationshipType)
+                .createdBy(context.userId())
+                .createdByEmail(context.email())
+                .build();
+        TicketLink persisted = ticketLinkRepository.save(link);
+        recordAudit(
+                sourceTicket.getTenantId(),
+                sourceTicket.getId(),
+                "TICKET_LINKED",
+                context,
+                "Linked " + sourceTicket.getTicketNumber() + " (" + relationshipType + ") -> "
+                        + targetTicket.getTicketNumber()
+        );
+        recordAudit(
+                targetTicket.getTenantId(),
+                targetTicket.getId(),
+                "TICKET_REFERENCED",
+                context,
+                sourceTicket.getTicketNumber() + " reported as " + relationshipType + " referencing this ticket"
+        );
+        return persisted != null ? persisted : link;
+    }
+
+    private void recordAudit(
+            UUID tenantId, UUID ticketId, String action, TenantContext context, String details) {
+        auditLogRepository.save(TicketAuditLog.builder()
+                .tenantId(tenantId)
+                .ticketId(ticketId)
+                .action(action)
+                .actorId(context.userId())
+                .actorEmail(context.email())
+                .details(details)
+                .build());
     }
 
     private void enforceStatusUpdateAccess(Ticket ticket, TenantContext context) {
@@ -235,13 +377,10 @@ public class TicketService {
         return context.hasPermission("TICKET_READ_ALL") || context.hasPermission("TICKET_READ_ASSIGNED");
     }
 
-    private void validateStatusTransition(TicketStatus current, TicketStatus next) {
-        if (current == TicketStatus.CLOSED && next == TicketStatus.OPEN) {
-            return; // allow reopening closed tickets
-        }
-        if (current == TicketStatus.CLOSED && next != TicketStatus.CLOSED) {
-            throw new InvalidTicketOperationException(
-                    "CLOSED tickets can only transition back to OPEN before moving to " + next);
+    private void validateTicketIsNotClosed(Ticket ticket) {
+        if (ticket.getStatus() == TicketStatus.CLOSED) {
+            throw new TicketClosedException(
+                    "This ticket is permanently closed and cannot be modified or reopened.");
         }
     }
 

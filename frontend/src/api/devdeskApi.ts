@@ -21,7 +21,9 @@ import type {
   TenantStatus,
   TicketCommentResponse,
   TicketDetailResponse,
+  TicketLinkResponse,
   TicketPriority,
+  TicketRelationshipType,
   TicketResponse,
   TicketStatus,
   UserSummaryResponse,
@@ -142,8 +144,18 @@ export const ticketApi = {
       .then((r) => r.data),
   get: (id: string) =>
     apiClient.get<TicketDetailResponse>(`/api/tickets/${id}`).then((r) => r.data),
-  create: (payload: { title: string; description: string; category?: string; priority: TicketPriority }) =>
-    apiClient.post<TicketResponse>('/api/tickets', payload).then((r) => r.data),
+  create: (payload: {
+    title: string;
+    description: string;
+    category?: string;
+    priority: TicketPriority;
+    relatedTicketId?: string;
+    relationshipType?: TicketRelationshipType;
+  }) => apiClient.post<TicketResponse>('/api/tickets', payload).then((r) => r.data),
+  addLink: (id: string, targetTicketId: string, relationshipType: TicketRelationshipType) =>
+    apiClient
+      .post<TicketLinkResponse>(`/api/tickets/${id}/links`, { targetTicketId, relationshipType })
+      .then((r) => r.data),
   assign: (id: string, assignedTo: string, assignedToName?: string) =>
     apiClient.patch<TicketResponse>(`/api/tickets/${id}/assign`, { assignedTo, assignedToName }).then((r) => r.data),
   updateStatus: (id: string, status: TicketStatus, resolutionNote?: string) =>

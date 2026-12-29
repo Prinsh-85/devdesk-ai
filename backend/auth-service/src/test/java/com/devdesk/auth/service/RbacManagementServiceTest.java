@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -227,5 +228,40 @@ class RbacManagementServiceTest {
 
         assertThat(activated.active()).isTrue();
         verify(userRepository).incrementTokenVersionForRole(eq(tenantId), eq(roleId), any(Instant.class));
+    }
+
+    @Test
+    void deleteDeactivatedRole_removesInactiveCustomRoleAndDetachesHolders() {
+        UUID tenantId = UUID.randomUUID();
+        UUID roleId = UUID.randomUUID();
+
+        Role activeRole = Role.builder()
+                .id(roleId).tenantId(tenantId).name("HR_MANAGER").scope(RoleScope.TENANT).active(true).build();
+        when(roleRepository.findByIdAndTenantId(roleId, tenantId)).thenReturn(Optional.of(activeRole));
+        assertThatThrownBy(() -> rbacService.deleteDeactivatedRole(tenantId, roleId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Deactivate role");
+
+        Role inactiveRole = Role.builder()
+                .id(roleId).tenantId(tenantId).name("HR_MANAGAR").scope(RoleScope.TENANT).active(false)
+                .permissions(new HashSet<>(Set.of(Permission.builder().name("RAG_CHAT").scope(RoleScope.TENANT).build())))
+                .build();
+        Role otherRole = Role.builder()
+                .id(UUID.randomUUID()).tenantId(tenantId).name("HR_MANAGER").scope(RoleScope.TENANT).active(true).build();
+        User holder = User.builder()
+                .id(UUID.randomUUID()).tenantId(tenantId).email("shiva@acme.com").enabled(true)
+                .roles(new HashSet<>(Set.of(inactiveRole, otherRole)))
+                .build();
+
+        when(roleRepository.findByIdAndTenantId(roleId, tenantId)).thenReturn(Optional.of(inactiveRole));
+        when(userRepository.countEnabledUsersWithOnlyActiveRole(tenantId, roleId)).thenReturn(0L);
+        when(userRepository.findByTenantIdAndRoles_Id(tenantId, roleId)).thenReturn(List.of(holder));
+
+        rbacService.deleteDeactivatedRole(tenantId, roleId);
+
+        assertThat(holder.getRoles()).containsExactly(otherRole);
+        assertThat(inactiveRole.getPermissions()).isEmpty();
+        verify(userRepository).saveAll(List.of(holder));
+        verify(roleRepository).delete(inactiveRole);
     }
 }

@@ -55,6 +55,8 @@ export const rbacApi = {
     apiClient.patch<RoleResponse>(`/api/auth/roles/${roleId}/deactivate`).then((r) => r.data),
   activateRole: (roleId: string) =>
     apiClient.patch<RoleResponse>(`/api/auth/roles/${roleId}/activate`).then((r) => r.data),
+  deleteRole: (roleId: string) =>
+    apiClient.delete(`/api/auth/roles/${roleId}`),
   listUsers: () =>
     apiClient.get<UserSummaryResponse[]>('/api/auth/users').then((r) => r.data),
   assignUserRoles: (userId: string, roleIds: string[]) =>

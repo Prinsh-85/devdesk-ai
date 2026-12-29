@@ -3,17 +3,22 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { rbacApi } from '../api/devdeskApi';
 import { useAuth } from '../auth/AuthContext';
 import { extractApiError } from '../lib/apiClient';
+import type { RoleResponse } from '../types/api';
+
+const DEFAULT_CREATE_PERMS = ['DOCUMENT_READ', 'RAG_CHAT', 'RAG_SEARCH'];
 
 export const AdminRbacPage: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasRole } = useAuth();
   const queryClient = useQueryClient();
 
+  const isAdmin = hasRole('ADMIN');
   const canManageRoles = hasPermission('ROLE_MANAGE');
   const canManageUsers = hasPermission('USER_MANAGE');
 
+  const [editingRole, setEditingRole] = useState<RoleResponse | null>(null);
   const [roleName, setRoleName] = useState('');
   const [roleDescription, setRoleDescription] = useState('');
-  const [rolePerms, setRolePerms] = useState<string[]>(['DOCUMENT_READ', 'RAG_CHAT', 'RAG_SEARCH']);
+  const [rolePerms, setRolePerms] = useState<string[]>(DEFAULT_CREATE_PERMS);
   const [userRoleEdits, setUserRoleEdits] = useState<Record<string, string[]>>({});
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -60,12 +65,49 @@ export const AdminRbacPage: React.FC = () => {
     onSuccess: (created) => {
       setRoleName('');
       setRoleDescription('');
+      setRolePerms(DEFAULT_CREATE_PERMS);
       setErrorMsg(null);
       setFeedbackMsg(`Created role ${created.name}`);
       queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] });
     },
     onError: (err) => setErrorMsg(extractApiError(err)),
   });
+
+  const updateRoleMutation = useMutation({
+    mutationFn: () =>
+      rbacApi.updateRole(editingRole!.id, {
+        name: roleName.trim().toUpperCase(),
+        description: roleDescription.trim(),
+        permissionNames: rolePerms,
+      }),
+    onSuccess: (updated) => {
+      setEditingRole(null);
+      setRoleName('');
+      setRoleDescription('');
+      setRolePerms(DEFAULT_CREATE_PERMS);
+      setErrorMsg(null);
+      setFeedbackMsg(`Updated role ${updated.name} (existing holders must re-authenticate)`);
+      queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] });
+      queryClient.invalidateQueries({ queryKey: ['rbac', 'users'] });
+    },
+    onError: (err) => setErrorMsg(extractApiError(err)),
+  });
+
+  const startEditingRole = (role: RoleResponse) => {
+    setEditingRole(role);
+    setRoleName(role.name);
+    setRoleDescription(role.description ?? '');
+    setRolePerms(role.permissions);
+    setErrorMsg(null);
+    setFeedbackMsg(null);
+  };
+
+  const cancelEditingRole = () => {
+    setEditingRole(null);
+    setRoleName('');
+    setRoleDescription('');
+    setRolePerms(DEFAULT_CREATE_PERMS);
+  };
 
   const deactivateRoleMutation = useMutation({
     mutationFn: rbacApi.deactivateRole,
@@ -83,6 +125,20 @@ export const AdminRbacPage: React.FC = () => {
       setErrorMsg(null);
       setFeedbackMsg(`Activated role ${updated.name}`);
       queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] });
+    },
+    onError: (err) => setErrorMsg(extractApiError(err)),
+  });
+
+  const deleteRoleMutation = useMutation({
+    mutationFn: rbacApi.deleteRole,
+    onSuccess: (_, deletedId) => {
+      if (editingRole?.id === deletedId) {
+        cancelEditingRole();
+      }
+      setErrorMsg(null);
+      setFeedbackMsg('Deleted deactivated role');
+      queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] });
+      queryClient.invalidateQueries({ queryKey: ['rbac', 'users'] });
     },
     onError: (err) => setErrorMsg(extractApiError(err)),
   });
@@ -136,17 +192,38 @@ export const AdminRbacPage: React.FC = () => {
       {canManageRoles && (
         <div className="grid gap-6 lg:grid-cols-2">
           <form
-            onSubmit={(e) => { e.preventDefault(); createRoleMutation.mutate(); }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (editingRole) {
+                updateRoleMutation.mutate();
+              } else {
+                createRoleMutation.mutate();
+              }
+            }}
             className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
           >
-            <h3 className="text-sm font-semibold text-white">Create Custom Role</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white">
+                {editingRole ? `Update Role: ${editingRole.name}` : 'Create Custom Role'}
+              </h3>
+              {editingRole && (
+                <button
+                  type="button"
+                  onClick={cancelEditingRole}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
+              disabled={Boolean(editingRole?.systemProtected)}
               placeholder="Role name (e.g. HR_MANAGER)"
               value={roleName}
               onChange={(e) => setRoleName(e.target.value.toUpperCase())}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white disabled:opacity-60"
             />
             <input
               type="text"
@@ -175,13 +252,26 @@ export const AdminRbacPage: React.FC = () => {
                 ))}
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={createRoleMutation.isPending}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-            >
-              {createRoleMutation.isPending ? 'Creating...' : 'Create Role'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={createRoleMutation.isPending || updateRoleMutation.isPending}
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {editingRole
+                  ? (updateRoleMutation.isPending ? 'Updating...' : 'Update Role Permissions')
+                  : (createRoleMutation.isPending ? 'Creating...' : 'Create Role')}
+              </button>
+              {editingRole && (
+                <button
+                  type="button"
+                  onClick={cancelEditingRole}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </form>
 
           <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
@@ -200,24 +290,45 @@ export const AdminRbacPage: React.FC = () => {
                         ({r.active ? 'ACTIVE' : 'INACTIVE'})
                       </span>
                     </span>
-                    {r.active && !r.systemProtected && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => deactivateRoleMutation.mutate(r.id)}
-                        className="rounded border border-rose-500/30 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/50"
+                        onClick={() => startEditingRole(r)}
+                        className="rounded border border-indigo-500/40 px-2 py-0.5 text-[11px] text-indigo-300 hover:bg-indigo-950/50"
                       >
-                        Deactivate
+                        Edit Permissions
                       </button>
-                    )}
-                    {!r.active && (
-                      <button
-                        type="button"
-                        onClick={() => activateRoleMutation.mutate(r.id)}
-                        className="rounded border border-emerald-500/40 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-950/50"
-                      >
-                        Activate
-                      </button>
-                    )}
+                      {r.active && !r.systemProtected && (
+                        <button
+                          type="button"
+                          onClick={() => deactivateRoleMutation.mutate(r.id)}
+                          className="rounded border border-rose-500/30 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/50"
+                        >
+                          Deactivate
+                        </button>
+                      )}
+                      {!r.active && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => activateRoleMutation.mutate(r.id)}
+                            className="rounded border border-emerald-500/40 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-950/50"
+                          >
+                            Activate
+                          </button>
+                          {isAdmin && !r.systemProtected && (
+                            <button
+                              type="button"
+                              disabled={deleteRoleMutation.isPending}
+                              onClick={() => deleteRoleMutation.mutate(r.id)}
+                              className="rounded border border-rose-500/40 bg-rose-950/40 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/70 disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-1 text-slate-400">{r.description}</p>
                   <div className="mt-2 flex flex-wrap gap-1">

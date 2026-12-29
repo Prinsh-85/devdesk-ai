@@ -86,4 +86,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     long countCustomerTenantUsers();
 
     long countByTenantIdAndEnabledTrue(UUID tenantId);
+
+    List<User> findByTenantIdAndRoles_Id(UUID tenantId, UUID roleId);
 }

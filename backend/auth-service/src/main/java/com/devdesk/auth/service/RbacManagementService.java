@@ -176,6 +176,41 @@ public class RbacManagementService {
         return authMapper.toRoleResponse(saved);
     }
 
+    @Transactional
+    public void deleteDeactivatedRole(UUID tenantId, UUID roleId) {
+        Role role = roleRepository.findByIdAndTenantId(roleId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleId));
+
+        if (role.isSystemProtected() || role.getScope() != RoleScope.TENANT) {
+            throw new ConflictException("System-protected role '" + role.getName() + "' cannot be deleted");
+        }
+        if (role.isActive()) {
+            throw new ConflictException("Deactivate role '" + role.getName() + "' before deleting it");
+        }
+
+        long orphanedUsers = userRepository.countEnabledUsersWithOnlyActiveRole(tenantId, roleId);
+        if (orphanedUsers > 0) {
+            throw new ConflictException(
+                    "Cannot delete role '%s' because %d active user(s) have no other active role"
+                            .formatted(role.getName(), orphanedUsers));
+        }
+
+        List<User> holders = userRepository.findByTenantIdAndRoles_Id(tenantId, roleId);
+        if (!holders.isEmpty()) {
+            for (User holder : holders) {
+                holder.getRoles().removeIf(r -> roleId.equals(r.getId()));
+            }
+            userRepository.saveAll(holders);
+            userRepository.flush();
+        }
+
+        role.getPermissions().clear();
+        roleRepository.saveAndFlush(role);
+        roleRepository.delete(role);
+        log.info("Deleted deactivated roleId='{}' (name='{}') in tenantId='{}'",
+                roleId, role.getName(), tenantId);
+    }
+
     @Transactional(readOnly = true)
     public List<UserSummaryResponse> listUsers(UUID tenantId) {
         Tenant tenant = tenantRepository.findById(tenantId)

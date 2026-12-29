@@ -33,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -286,5 +287,51 @@ class AuthSecurityIntegrationTest {
         mockMvc.perform(get("/api/auth/roles")
                         .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteDeactivatedRole_restrictedStrictlyToAdminRole() throws Exception {
+        UUID customRoleId = UUID.randomUUID();
+        Role roleManagerRole = Role.builder()
+                .id(UUID.randomUUID())
+                .tenantId(tenantId)
+                .name("CUSTOM_ROLE_MANAGER")
+                .scope(RoleScope.TENANT)
+                .active(true)
+                .permissions(Set.of(Permission.builder().name("ROLE_MANAGE").scope(RoleScope.TENANT).build()))
+                .build();
+        User customManager = User.builder()
+                .id(UUID.randomUUID())
+                .tenantId(tenantId)
+                .fullName("Custom Role Mgr")
+                .email("custom@acme.com")
+                .passwordHash("hash")
+                .enabled(true)
+                .tokenVersion(1L)
+                .roles(Set.of(roleManagerRole))
+                .build();
+        Role inactiveRole = Role.builder()
+                .id(customRoleId)
+                .tenantId(tenantId)
+                .name("HR_MANAGAR")
+                .scope(RoleScope.TENANT)
+                .active(false)
+                .systemProtected(false)
+                .build();
+
+        when(userRepository.findById(customManager.getId())).thenReturn(Optional.of(customManager));
+        when(roleRepository.findByIdAndTenantId(customRoleId, tenantId)).thenReturn(Optional.of(inactiveRole));
+        when(userRepository.countEnabledUsersWithOnlyActiveRole(tenantId, customRoleId)).thenReturn(0L);
+        when(userRepository.findByTenantIdAndRoles_Id(tenantId, customRoleId)).thenReturn(List.of());
+
+        String customMgrToken = jwtTokenService.generateAccessToken(customManager, activeTenant);
+        mockMvc.perform(delete("/api/auth/roles/" + customRoleId)
+                        .header("Authorization", "Bearer " + customMgrToken))
+                .andExpect(status().isForbidden());
+
+        String adminToken = jwtTokenService.generateAccessToken(adminUser, activeTenant);
+        mockMvc.perform(delete("/api/auth/roles/" + customRoleId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
     }
 }

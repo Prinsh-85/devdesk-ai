@@ -123,33 +123,33 @@ export const PlatformTenantsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">Platform Governance</h2>
-        <p className="text-sm text-slate-400">
+        <h2 className="text-xl font-bold text-[#172B4D]">Platform Governance</h2>
+        <p className="text-sm text-[#626F86]">
           Privacy-isolated SUPER_ADMIN console. Customer employee details, documents, chats, and tickets remain strictly inaccessible.
         </p>
       </div>
 
       {canReadAnalytics && analytics && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">Company Tenants</p>
-            <p className="mt-1 text-2xl font-bold text-white">{analytics.totalCompanyTenants}</p>
+          <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4">
+            <p className="text-xs font-medium text-[#626F86]">Company Tenants</p>
+            <p className="mt-1 text-2xl font-bold text-[#172B4D]">{analytics.totalCompanyTenants}</p>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">Active Companies</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-400">{analytics.activeCompanyTenants}</p>
+          <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4">
+            <p className="text-xs font-medium text-[#626F86]">Active Companies</p>
+            <p className="mt-1 text-2xl font-bold text-[#00875A]">{analytics.activeCompanyTenants}</p>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">Suspended Companies</p>
-            <p className="mt-1 text-2xl font-bold text-rose-400">{analytics.suspendedCompanyTenants}</p>
+          <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4">
+            <p className="text-xs font-medium text-[#626F86]">Suspended Companies</p>
+            <p className="mt-1 text-2xl font-bold text-[#DE350B]">{analytics.suspendedCompanyTenants}</p>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">Total Users (Count Only)</p>
-            <p className="mt-1 text-2xl font-bold text-indigo-400">{analytics.totalCompanyUsersCount}</p>
+          <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4">
+            <p className="text-xs font-medium text-[#626F86]">Total Users (Count Only)</p>
+            <p className="mt-1 text-2xl font-bold text-[#0052CC]">{analytics.totalCompanyUsersCount}</p>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">Platform Operators</p>
-            <p className="mt-1 text-2xl font-bold text-slate-100">{analytics.totalPlatformOperators}</p>
+          <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4">
+            <p className="text-xs font-medium text-[#626F86]">Platform Operators</p>
+            <p className="mt-1 text-2xl font-bold text-[#6554C0]">{analytics.totalPlatformOperators}</p>
           </div>
         </div>
       )}
@@ -161,13 +161,19 @@ export const PlatformTenantsPage: React.FC = () => {
               e.preventDefault();
               createTenantMutation.mutate();
             }}
-            className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+            className="jira-card space-y-3 rounded-lg border border-[#DFE1E6] bg-white p-5"
           >
-            <h3 className="text-sm font-semibold text-white">Onboard Company Tenant</h3>
-            <p className="text-xs text-slate-400">Creates a new isolated company workspace and initial company admin.</p>
+            <h3 className="text-sm font-semibold text-[#172B4D]">Onboard Company Tenant</h3>
+            <p className="text-xs text-[#626F86]">Creates a new isolated company workspace and initial company admin.</p>
 
-            {tenantError && <p className="rounded bg-rose-950/60 p-2 text-xs text-rose-300">{tenantError}</p>}
-            {tenantFeedback && <p className="rounded bg-emerald-950/60 p-2 text-xs text-emerald-300">{tenantFeedback}</p>}
+            {tenantError && (
+              <p className="rounded border border-[#FFBDAD] bg-[#FFEBE6] p-2 text-xs text-[#DE350B]">{tenantError}</p>
+            )}
+            {tenantFeedback && (
+              <p className="rounded border border-[#ABF5D1] bg-[#E3FCEF] p-2 text-xs text-[#00875A]">
+                {tenantFeedback}
+              </p>
+            )}
 
             <input
               type="text"
@@ -175,7 +181,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="text"
@@ -183,7 +189,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={companySlug}
               onChange={(e) => setCompanySlug(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="text"
@@ -191,7 +197,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={adminFullName}
               onChange={(e) => setAdminFullName(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="email"
@@ -199,7 +205,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={adminEmail}
               onChange={(e) => setAdminEmail(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="password"
@@ -208,41 +214,41 @@ export const PlatformTenantsPage: React.FC = () => {
               onChange={(e) => setAdminPassword(e.target.value)}
               required
               minLength={8}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <button
               type="submit"
               disabled={createTenantMutation.isPending}
-              className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="jira-btn-primary w-full rounded-md px-3 py-2 text-xs font-semibold"
             >
               {createTenantMutation.isPending ? 'Creating...' : 'Create Company Tenant'}
             </button>
           </form>
 
-          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70 lg:col-span-2">
+          <div className="jira-card overflow-hidden rounded-lg border border-[#DFE1E6] bg-white lg:col-span-2">
             {loadingTenants ? (
-              <p className="p-5 text-xs text-slate-400">Loading tenants...</p>
+              <p className="p-5 text-xs text-[#626F86]">Loading tenants...</p>
             ) : (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
+                <thead className="border-b border-[#DFE1E6] bg-[#F4F5F7] text-[#626F86]">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Company</th>
-                    <th className="px-4 py-3 font-medium">Slug</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 text-right font-medium">Action</th>
+                    <th className="px-4 py-3 font-semibold">Company</th>
+                    <th className="px-4 py-3 font-semibold">Slug</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-[#DFE1E6]">
                   {tenants.map((t) => (
-                    <tr key={t.id}>
-                      <td className="px-4 py-3 font-medium text-white">{t.name}</td>
-                      <td className="px-4 py-3 font-mono text-slate-300">{t.slug}</td>
+                    <tr key={t.id} className="transition-colors duration-200 hover:bg-[#E9F2FF]/45">
+                      <td className="px-4 py-3 font-medium text-[#172B4D]">{t.name}</td>
+                      <td className="px-4 py-3 font-mono text-[#626F86]">{t.slug}</td>
                       <td className="px-4 py-3">
                         <span
                           className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                             t.status === 'ACTIVE'
-                              ? 'bg-emerald-950/60 text-emerald-300'
-                              : 'bg-rose-950/60 text-rose-300'
+                              ? 'bg-[#E3FCEF] text-[#00875A]'
+                              : 'bg-[#FFEBE6] text-[#DE350B]'
                           }`}
                         >
                           {t.status}
@@ -258,7 +264,7 @@ export const PlatformTenantsPage: React.FC = () => {
                                 status: t.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
                               })
                             }
-                            className="rounded border border-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
+                            className="jira-btn-secondary rounded-md px-2.5 py-1 font-semibold"
                           >
                             {t.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
                           </button>
@@ -280,15 +286,19 @@ export const PlatformTenantsPage: React.FC = () => {
               e.preventDefault();
               createAdminMutation.mutate();
             }}
-            className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+            className="jira-card space-y-3 rounded-lg border border-[#DFE1E6] bg-white p-5"
           >
-            <h3 className="text-sm font-semibold text-white">Add Platform SUPER_ADMIN</h3>
-            <p className="text-xs text-slate-400">
+            <h3 className="text-sm font-semibold text-[#172B4D]">Add Platform SUPER_ADMIN</h3>
+            <p className="text-xs text-[#626F86]">
               Scoped strictly to the internal platform tenant. Does not grant access to company employee records.
             </p>
 
-            {opError && <p className="rounded bg-rose-950/60 p-2 text-xs text-rose-300">{opError}</p>}
-            {opFeedback && <p className="rounded bg-emerald-950/60 p-2 text-xs text-emerald-300">{opFeedback}</p>}
+            {opError && (
+              <p className="rounded border border-[#FFBDAD] bg-[#FFEBE6] p-2 text-xs text-[#DE350B]">{opError}</p>
+            )}
+            {opFeedback && (
+              <p className="rounded border border-[#ABF5D1] bg-[#E3FCEF] p-2 text-xs text-[#00875A]">{opFeedback}</p>
+            )}
 
             <input
               type="text"
@@ -296,7 +306,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={opName}
               onChange={(e) => setOpName(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="email"
@@ -304,7 +314,7 @@ export const PlatformTenantsPage: React.FC = () => {
               value={opEmail}
               onChange={(e) => setOpEmail(e.target.value)}
               required
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <input
               type="password"
@@ -313,44 +323,44 @@ export const PlatformTenantsPage: React.FC = () => {
               onChange={(e) => setOpPassword(e.target.value)}
               required
               minLength={8}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <button
               type="submit"
               disabled={createAdminMutation.isPending}
-              className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="jira-btn-primary w-full rounded-md px-3 py-2 text-xs font-semibold"
             >
               {createAdminMutation.isPending ? 'Adding...' : 'Create SUPER_ADMIN'}
             </button>
           </form>
 
-          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70 lg:col-span-2">
-            <div className="border-b border-slate-800 bg-slate-950/60 px-4 py-3">
-              <h3 className="text-xs font-semibold text-slate-200">Platform Operators (Internal Tenant Only)</h3>
+          <div className="jira-card overflow-hidden rounded-lg border border-[#DFE1E6] bg-white lg:col-span-2">
+            <div className="border-b border-[#DFE1E6] bg-[#F4F5F7] px-4 py-3">
+              <h3 className="text-xs font-semibold text-[#172B4D]">Platform Operators (Internal Tenant Only)</h3>
             </div>
             {loadingAdmins ? (
-              <p className="p-5 text-xs text-slate-400">Loading platform operators...</p>
+              <p className="p-5 text-xs text-[#626F86]">Loading platform operators...</p>
             ) : (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
+                <thead className="border-b border-[#DFE1E6] bg-[#FAFBFC] text-[#626F86]">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Name</th>
-                    <th className="px-4 py-3 font-medium">Email</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 text-right font-medium">Action</th>
+                    <th className="px-4 py-3 font-semibold">Name</th>
+                    <th className="px-4 py-3 font-semibold">Email</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-[#DFE1E6]">
                   {admins.map((op) => (
-                    <tr key={op.id}>
-                      <td className="px-4 py-3 font-medium text-white">{op.fullName}</td>
-                      <td className="px-4 py-3 font-mono text-slate-300">{op.email}</td>
+                    <tr key={op.id} className="transition-colors duration-200 hover:bg-[#E9F2FF]/45">
+                      <td className="px-4 py-3 font-medium text-[#172B4D]">{op.fullName}</td>
+                      <td className="px-4 py-3 font-mono text-[#626F86]">{op.email}</td>
                       <td className="px-4 py-3">
                         <span
                           className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                             op.enabled
-                              ? 'bg-emerald-950/60 text-emerald-300'
-                              : 'bg-rose-950/60 text-rose-300'
+                              ? 'bg-[#E3FCEF] text-[#00875A]'
+                              : 'bg-[#FFEBE6] text-[#DE350B]'
                           }`}
                         >
                           {op.enabled ? 'ACTIVE' : 'DISABLED'}
@@ -363,7 +373,7 @@ export const PlatformTenantsPage: React.FC = () => {
                             onClick={() =>
                               adminStatusMutation.mutate({ userId: op.id, enabled: !op.enabled })
                             }
-                            className="rounded border border-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
+                            className="jira-btn-secondary rounded-md px-2.5 py-1 font-semibold"
                           >
                             {op.enabled ? 'Disable' : 'Enable'}
                           </button>
@@ -379,28 +389,28 @@ export const PlatformTenantsPage: React.FC = () => {
       )}
 
       {canViewSettings && settings && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-          <h3 className="text-sm font-semibold text-white">Platform Security &amp; Isolation Settings</h3>
+        <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-5">
+          <h3 className="text-sm font-semibold text-[#172B4D]">Platform Security &amp; Isolation Settings</h3>
           <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-slate-400">JWT Signing / Issuer</p>
-              <p className="mt-1 font-mono text-slate-100">
+            <div className="rounded-md border border-[#DFE1E6] bg-[#F4F5F7] p-3">
+              <p className="text-[#626F86]">JWT Signing / Issuer</p>
+              <p className="mt-1 font-mono font-medium text-[#172B4D]">
                 {settings.jwtSigningAlgorithm} · {settings.jwtIssuer}
               </p>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-slate-400">Token TTL (Access / Refresh)</p>
-              <p className="mt-1 font-mono text-slate-100">
+            <div className="rounded-md border border-[#DFE1E6] bg-[#F4F5F7] p-3">
+              <p className="text-[#626F86]">Token TTL (Access / Refresh)</p>
+              <p className="mt-1 font-mono font-medium text-[#172B4D]">
                 {settings.accessTokenTtlSeconds}s / {settings.refreshTokenTtlSeconds}s
               </p>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-slate-400">Tenant Isolation</p>
-              <p className="mt-1 font-mono text-slate-100">{settings.tenantIsolationModel}</p>
+            <div className="rounded-md border border-[#DFE1E6] bg-[#F4F5F7] p-3">
+              <p className="text-[#626F86]">Tenant Isolation</p>
+              <p className="mt-1 font-mono font-medium text-[#172B4D]">{settings.tenantIsolationModel}</p>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-slate-400">Dynamic RBAC</p>
-              <p className="mt-1 font-mono text-emerald-300">
+            <div className="rounded-md border border-[#DFE1E6] bg-[#F4F5F7] p-3">
+              <p className="text-[#626F86]">Dynamic RBAC</p>
+              <p className="mt-1 font-mono font-semibold text-[#00875A]">
                 {settings.dynamicRbacEnabled ? 'DATABASE_DRIVEN' : 'STATIC'}
               </p>
             </div>
@@ -410,7 +420,7 @@ export const PlatformTenantsPage: React.FC = () => {
               <span
                 key={perm.id}
                 title={perm.description}
-                className="rounded border border-indigo-800/60 bg-indigo-950/40 px-2.5 py-1 font-mono text-[11px] text-indigo-200"
+                className="cursor-help rounded border border-[#C0B6F2] bg-[#EAE6FF] px-2.5 py-1 font-mono text-[11px] font-medium text-[#6554C0] transition-colors duration-200 hover:border-[#6554C0] hover:bg-[#DFD8FD]"
               >
                 {perm.name}
               </span>

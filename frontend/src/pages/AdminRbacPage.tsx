@@ -172,19 +172,19 @@ export const AdminRbacPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">Dynamic Roles &amp; User Access Control</h2>
-        <p className="text-sm text-slate-400">
+        <h2 className="text-xl font-bold text-[#172B4D]">Dynamic Roles &amp; User Access Control</h2>
+        <p className="text-sm text-[#626F86]">
           Database-driven roles and permissions. Role or permission changes bump tokenVersion to invalidate stale JWTs.
         </p>
       </div>
 
       {feedbackMsg && (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-4 py-2 text-xs text-emerald-200">
+        <div className="rounded-md border border-[#ABF5D1] bg-[#E3FCEF] px-4 py-2 text-xs font-medium text-[#00875A]">
           {feedbackMsg}
         </div>
       )}
       {(errorMsg || queryError) && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-4 py-2 text-xs text-rose-200">
+        <div className="rounded-md border border-[#FFBDAD] bg-[#FFEBE6] px-4 py-2 text-xs font-medium text-[#DE350B]">
           {errorMsg ?? extractApiError(queryError, 'Failed to load RBAC data')}
         </div>
       )}
@@ -200,17 +200,17 @@ export const AdminRbacPage: React.FC = () => {
                 createRoleMutation.mutate();
               }
             }}
-            className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+            className="jira-card space-y-4 rounded-lg border border-[#DFE1E6] bg-white p-5"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-[#172B4D]">
                 {editingRole ? `Update Role: ${editingRole.name}` : 'Create Custom Role'}
               </h3>
               {editingRole && (
                 <button
                   type="button"
                   onClick={cancelEditingRole}
-                  className="text-xs text-slate-400 hover:text-white"
+                  className="rounded px-2 py-0.5 text-xs font-medium text-[#0052CC] transition-colors duration-200 hover:bg-[#E9F2FF]"
                 >
                   Cancel
                 </button>
@@ -223,29 +223,29 @@ export const AdminRbacPage: React.FC = () => {
               placeholder="Role name (e.g. HR_MANAGER)"
               value={roleName}
               onChange={(e) => setRoleName(e.target.value.toUpperCase())}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white disabled:opacity-60"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-sm text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20 disabled:opacity-60"
             />
             <input
               type="text"
               placeholder="Role description"
               value={roleDescription}
               onChange={(e) => setRoleDescription(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="w-full rounded-md border border-[#DFE1E6] bg-[#FAFBFC] px-3 py-2 text-sm text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
             />
             <div>
-              <p className="mb-2 text-xs font-medium text-slate-400">Permissions</p>
-              {loadingPerms && <p className="text-xs text-slate-400">Loading permissions...</p>}
+              <p className="mb-2 text-xs font-semibold text-[#172B4D]">Permissions</p>
+              {loadingPerms && <p className="text-xs text-[#626F86]">Loading permissions...</p>}
               <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
                 {permissions.map((p) => (
                   <label
                     key={p.id}
-                    className="flex items-center gap-2 rounded border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+                    className="flex cursor-pointer items-center gap-2 rounded border border-[#DFE1E6] bg-[#FAFBFC] px-2.5 py-1.5 text-xs text-[#172B4D] transition-colors duration-200 hover:border-[#B3D4FF] hover:bg-[#E9F2FF]/50"
                   >
                     <input
                       type="checkbox"
                       checked={rolePerms.includes(p.name)}
                       onChange={() => toggleNewRolePerm(p.name)}
-                      className="accent-indigo-500"
+                      className="accent-[#0052CC]"
                     />
                     <span className="truncate font-mono">{p.name}</span>
                   </label>
@@ -256,7 +256,7 @@ export const AdminRbacPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={createRoleMutation.isPending || updateRoleMutation.isPending}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="jira-btn-primary rounded-md px-4 py-2 text-xs font-semibold"
               >
                 {editingRole
                   ? (updateRoleMutation.isPending ? 'Updating...' : 'Update Role Permissions')
@@ -266,7 +266,7 @@ export const AdminRbacPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={cancelEditingRole}
-                  className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                  className="jira-btn-secondary rounded-md px-4 py-2 text-xs font-semibold"
                 >
                   Cancel
                 </button>
@@ -274,27 +274,36 @@ export const AdminRbacPage: React.FC = () => {
             </div>
           </form>
 
-          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <h3 className="text-sm font-semibold text-white">Tenant Roles</h3>
-            {loadingRoles && <p className="text-xs text-slate-400">Loading roles...</p>}
+          <div className="jira-card space-y-3 rounded-lg border border-[#DFE1E6] bg-white p-5">
+            <h3 className="text-sm font-semibold text-[#172B4D]">Tenant Roles</h3>
+            {loadingRoles && <p className="text-xs text-[#626F86]">Loading roles...</p>}
             {!loadingRoles && roles.length === 0 && (
-              <p className="text-xs text-slate-400">No roles loaded.</p>
+              <p className="text-xs text-[#626F86]">No roles loaded.</p>
             )}
             <div className="space-y-2.5">
               {roles.map((r) => (
-                <div key={r.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">
+                <div
+                  key={r.id}
+                  className="rounded-md border border-[#DFE1E6] bg-[#F4F5F7]/70 p-3 text-xs transition-colors duration-200 hover:border-[#B3D4FF] hover:bg-[#FAFBFC]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#172B4D]">
                       {r.name}{' '}
-                      <span className={`ml-1 text-[10px] ${r.active ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        ({r.active ? 'ACTIVE' : 'INACTIVE'})
+                      <span
+                        className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          r.active
+                            ? 'bg-[#E3FCEF] text-[#00875A]'
+                            : 'bg-[#FFEBE6] text-[#DE350B]'
+                        }`}
+                      >
+                        {r.active ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => startEditingRole(r)}
-                        className="rounded border border-indigo-500/40 px-2 py-0.5 text-[11px] text-indigo-300 hover:bg-indigo-950/50"
+                        className="jira-btn-secondary rounded px-2 py-0.5 text-[11px] font-semibold"
                       >
                         Edit Permissions
                       </button>
@@ -302,7 +311,7 @@ export const AdminRbacPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => deactivateRoleMutation.mutate(r.id)}
-                          className="rounded border border-rose-500/30 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/50"
+                          className="jira-btn-danger rounded px-2 py-0.5 text-[11px] font-semibold"
                         >
                           Deactivate
                         </button>
@@ -312,7 +321,7 @@ export const AdminRbacPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => activateRoleMutation.mutate(r.id)}
-                            className="rounded border border-emerald-500/40 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-950/50"
+                            className="rounded border border-[#ABF5D1] bg-[#E3FCEF] px-2 py-0.5 text-[11px] font-semibold text-[#00875A] transition-all duration-200 hover:border-[#00875A] hover:bg-[#ABF5D1] active:bg-[#79F2C0]"
                           >
                             Activate
                           </button>
@@ -321,7 +330,7 @@ export const AdminRbacPage: React.FC = () => {
                               type="button"
                               disabled={deleteRoleMutation.isPending}
                               onClick={() => deleteRoleMutation.mutate(r.id)}
-                              className="rounded border border-rose-500/40 bg-rose-950/40 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/70 disabled:opacity-50"
+                              className="jira-btn-danger rounded px-2 py-0.5 text-[11px] font-semibold"
                             >
                               Delete
                             </button>
@@ -330,10 +339,13 @@ export const AdminRbacPage: React.FC = () => {
                       )}
                     </div>
                   </div>
-                  <p className="mt-1 text-slate-400">{r.description}</p>
+                  <p className="mt-1 text-[#626F86]">{r.description}</p>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {r.permissions.map((perm) => (
-                      <span key={perm} className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                      <span
+                        key={perm}
+                        className="rounded border border-[#DFE1E6] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#172B4D]"
+                      >
                         {perm}
                       </span>
                     ))}
@@ -346,19 +358,22 @@ export const AdminRbacPage: React.FC = () => {
       )}
 
       {canManageUsers && (
-        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70">
-          <div className="border-b border-slate-800 px-5 py-3">
-            <h3 className="text-sm font-semibold text-white">Company Users</h3>
+        <div className="jira-card overflow-hidden rounded-lg border border-[#DFE1E6] bg-white">
+          <div className="border-b border-[#DFE1E6] bg-[#F4F5F7] px-5 py-3">
+            <h3 className="text-sm font-semibold text-[#172B4D]">Company Users</h3>
           </div>
-          {loadingUsers && <p className="p-4 text-xs text-slate-400">Loading users...</p>}
-          <div className="divide-y divide-slate-800">
+          {loadingUsers && <p className="p-4 text-xs text-[#626F86]">Loading users...</p>}
+          <div className="divide-y divide-[#DFE1E6]">
             {users.map((u) => {
               const currentSelection = userRoleEdits[u.id] ?? u.roles;
               return (
-                <div key={u.id} className="flex flex-wrap items-center justify-between gap-4 p-4 text-xs">
+                <div
+                  key={u.id}
+                  className="flex flex-wrap items-center justify-between gap-4 p-4 text-xs transition-colors duration-200 hover:bg-[#FAFBFC]"
+                >
                   <div>
-                    <p className="text-sm font-semibold text-white">{u.fullName}</p>
-                    <p className="text-slate-400">{u.email}</p>
+                    <p className="text-sm font-semibold text-[#172B4D]">{u.fullName}</p>
+                    <p className="text-[#626F86]">{u.email}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {roles
@@ -366,7 +381,7 @@ export const AdminRbacPage: React.FC = () => {
                       .map((r) => (
                         <label
                           key={r.id}
-                          className="flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200"
+                          className="flex cursor-pointer items-center gap-1.5 rounded border border-[#DFE1E6] bg-[#FAFBFC] px-2 py-1 text-[#172B4D] transition-colors duration-200 hover:border-[#B3D4FF] hover:bg-[#E9F2FF]/60"
                         >
                           <input
                             type="checkbox"
@@ -377,7 +392,7 @@ export const AdminRbacPage: React.FC = () => {
                                 : [...currentSelection, r.name];
                               setUserRoleEdits((prev) => ({ ...prev, [u.id]: next }));
                             }}
-                            className="accent-indigo-500"
+                            className="accent-[#0052CC]"
                           />
                           {r.name}
                         </label>
@@ -390,17 +405,17 @@ export const AdminRbacPage: React.FC = () => {
                           .map((r) => r.id);
                         assignRolesMutation.mutate({ userId: u.id, roleIds });
                       }}
-                      className="rounded bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-500"
+                      className="jira-btn-primary rounded-md px-2.5 py-1 font-semibold"
                     >
                       Save Roles
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleStatusMutation.mutate({ userId: u.id, enabled: !u.enabled })}
-                      className={`rounded border px-2.5 py-1 font-medium ${
+                      className={`rounded-md border px-2.5 py-1 font-semibold transition-all duration-200 ${
                         u.enabled
-                          ? 'border-rose-500/30 text-rose-300 hover:bg-rose-950/50'
-                          : 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-950/50'
+                          ? 'jira-btn-danger'
+                          : 'border-[#ABF5D1] bg-[#E3FCEF] text-[#00875A] hover:border-[#00875A] hover:bg-[#ABF5D1] active:bg-[#79F2C0]'
                       }`}
                     >
                       {u.enabled ? 'Disable' : 'Enable'}

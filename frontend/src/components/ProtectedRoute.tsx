@@ -18,7 +18,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm font-medium text-[#626F86]">
         Loading DevDesk AI workspace...
       </div>
     );
@@ -30,7 +30,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (requiredRole && !hasRole(requiredRole)) {
     return (
-      <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-6 text-rose-200">
+      <div className="rounded-lg border border-[#FFBDAD] bg-[#FFEBE6] p-6 text-sm text-[#DE350B]">
         Access denied: requires role <span className="font-mono font-semibold">{requiredRole}</span>.
       </div>
     );
@@ -38,7 +38,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (anyPermissions && anyPermissions.length > 0 && !hasAnyPermission(anyPermissions)) {
     return (
-      <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-6 text-rose-200">
+      <div className="rounded-lg border border-[#FFBDAD] bg-[#FFEBE6] p-6 text-sm text-[#DE350B]">
         Access denied: missing required permission ({anyPermissions.join(' or ')}).
       </div>
     );

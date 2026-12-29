@@ -9,10 +9,10 @@ const BreakdownCard: React.FC<{ title: string; counts: Record<string, number>; t
 }) => {
   const entries = Object.entries(counts);
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-      <h3 className="text-sm font-semibold text-white">{title}</h3>
+    <div className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-5 transition-colors duration-200 hover:border-[#B3D4FF]">
+      <h3 className="text-sm font-semibold text-[#172B4D]">{title}</h3>
       {entries.length === 0 ? (
-        <p className="mt-3 text-xs text-slate-500">No metrics recorded yet.</p>
+        <p className="mt-3 text-xs text-[#626F86]">No metrics recorded yet.</p>
       ) : (
         <div className="mt-4 space-y-3">
           {entries.map(([key, count]) => {
@@ -20,13 +20,13 @@ const BreakdownCard: React.FC<{ title: string; counts: Record<string, number>; t
             return (
               <div key={key} className="space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="font-medium text-slate-300">{key}</span>
-                  <span className="text-slate-400">
+                  <span className="font-medium text-[#172B4D]">{key}</span>
+                  <span className="text-[#626F86]">
                     {count} ({pct}%)
                   </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                  <div className="h-full rounded-full bg-indigo-500" style={{ width: `${pct}%` }} />
+                <div className="h-2 overflow-hidden rounded-full bg-[#F4F5F7]">
+                  <div className="h-full rounded-full bg-[#0052CC]" style={{ width: `${pct}%` }} />
                 </div>
               </div>
             );
@@ -44,11 +44,11 @@ export const AnalyticsPage: React.FC = () => {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-slate-400">Loading tenant analytics...</p>;
+    return <p className="text-sm text-[#626F86]">Loading tenant analytics...</p>;
   }
 
   if (!overview) {
-    return <p className="text-sm text-slate-400">Analytics data unavailable.</p>;
+    return <p className="text-sm text-[#626F86]">Analytics data unavailable.</p>;
   }
 
   const metrics = [
@@ -68,18 +68,24 @@ export const AnalyticsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">Tenant Analytics</h2>
-        <p className="text-sm text-slate-400">
+        <h2 className="text-xl font-bold text-[#172B4D]">Tenant Analytics</h2>
+        <p className="text-sm text-[#626F86]">
           Real-time support &amp; knowledge metrics computed from Kafka business events for tenant{' '}
-          <span className="font-mono text-slate-300">{overview.tenantId}</span>.
+          <span className="rounded border border-[#DFE1E6] bg-[#F4F5F7] px-1.5 py-0.5 font-mono text-xs text-[#172B4D]">
+            {overview.tenantId}
+          </span>
+          .
         </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {metrics.map((m) => (
-          <div key={m.label} className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <p className="text-xs text-slate-400">{m.label}</p>
-            <p className="mt-1.5 text-2xl font-bold text-white">{m.value}</p>
+          <div
+            key={m.label}
+            className="jira-card rounded-lg border border-[#DFE1E6] bg-white p-4 transition-colors duration-200 hover:border-[#B3D4FF]"
+          >
+            <p className="text-xs font-medium text-[#626F86]">{m.label}</p>
+            <p className="mt-1.5 text-2xl font-bold text-[#172B4D]">{m.value}</p>
           </div>
         ))}
       </div>

@@ -90,16 +90,16 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900/70">
-        <div className="border-b border-slate-800 px-5 py-4">
+    <div className="flex min-h-screen flex-col bg-white text-[#172B4D] md:flex-row">
+      <aside className="flex w-full shrink-0 flex-col border-b border-[#DFE1E6] bg-[#F4F5F7] md:w-64 md:border-b-0 md:border-r">
+        <div className="border-b border-[#DFE1E6] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white">
+            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#0052CC] text-sm font-bold text-white shadow-xs">
               D
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wide text-white">DevDesk AI</h1>
-              <p className="text-xs text-slate-400">Tenant: {user?.tenantSlug ?? '—'}</p>
+              <h1 className="text-sm font-bold tracking-tight text-[#172B4D]">DevDesk AI</h1>
+              <p className="text-xs text-[#626F86]">Tenant: {user?.tenantSlug ?? '—'}</p>
             </div>
           </div>
         </div>
@@ -115,19 +115,19 @@ export const Layout: React.FC = () => {
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) =>
-                    `flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    `group flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 ${
                       isActive
-                        ? 'bg-indigo-600/20 text-indigo-300 ring-1 ring-indigo-500/40'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        ? 'bg-[#E9F2FF] font-semibold text-[#0052CC] ring-1 ring-[#B3D4FF] shadow-2xs'
+                        : 'text-[#172B4D] hover:bg-[#E9F2FF]/70 hover:text-[#0052CC] active:bg-[#CCE0FF]'
                     }`
                   }
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-4 w-4 shrink-0" />
                     {item.label}
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white">
+                    <span className="rounded-full bg-[#0052CC] px-2 py-0.5 text-[11px] font-semibold text-white">
                       {item.badge}
                     </span>
                   )}
@@ -136,15 +136,15 @@ export const Layout: React.FC = () => {
             })}
         </nav>
 
-        <div className="border-t border-slate-800 p-4">
-          <div className="mb-3">
-            <p className="truncate text-sm font-medium text-white">{user?.fullName}</p>
-            <p className="truncate text-xs text-slate-400">{user?.email}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1">
+        <div className="border-t border-[#DFE1E6] bg-[#F4F5F7] p-4">
+          <div className="mb-3 rounded-md border border-[#DFE1E6] bg-white p-3">
+            <p className="truncate text-sm font-semibold text-[#172B4D]">{user?.fullName}</p>
+            <p className="truncate text-xs text-[#626F86]">{user?.email}</p>
+            <div className="mt-2 flex flex-wrap gap-1">
               {user?.roles.map((role) => (
                 <span
                   key={role}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300"
+                  className="rounded bg-[#E9F2FF] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#0052CC]"
                 >
                   {role}
                 </span>
@@ -154,7 +154,7 @@ export const Layout: React.FC = () => {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white"
+            className="jira-btn-secondary flex w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign out
@@ -162,10 +162,8 @@ export const Layout: React.FC = () => {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8">
-        <div className="mx-auto max-w-6xl">
-          <Outlet />
-        </div>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-white p-5 sm:p-6 lg:p-8">
+        <Outlet />
       </main>
     </div>
   );
